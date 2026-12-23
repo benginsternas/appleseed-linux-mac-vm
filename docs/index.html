@@ -1,0 +1,562 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Appleseed Linux — Documentation</title>
+  <meta
+    name="description"
+    content="Native, lightweight paravirtualized GUI Linux virtual machines on Apple Silicon Macs powered by Apple's Virtualization.framework."
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <button id="menu-toggle" class="icon-btn menu-toggle" aria-expanded="false" aria-controls="sidebar" aria-label="Toggle navigation">
+          ☰
+        </button>
+        <a class="brand" href="#overview">
+          <span class="brand-mark">A</span>
+          <span>Appleseed Linux Docs</span>
+        </a>
+      </div>
+
+      <div class="header-actions">
+        <a
+          class="icon-btn"
+          href="https://github.com/benginsternas/appleseed-linux-mac-vm"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub ↗
+        </a>
+        <button id="theme-toggle" class="icon-btn" type="button">☾ Dark</button>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside id="sidebar" class="sidebar" aria-label="Documentation navigation">
+      <div class="nav-group">
+        <p class="nav-group-title">Getting Started</p>
+        <ul class="nav-list">
+          <li><a class="nav-link active" href="#overview">Overview</a></li>
+          <li><a class="nav-link" href="#features">Features</a></li>
+          <li><a class="nav-link" href="#quick-start">Quick Start</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <p class="nav-group-title">Using the VM</p>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#controls-settings">Controls &amp; Settings</a></li>
+          <li><a class="nav-link" href="#linux-guest-setup">Linux Guest Setup</a></li>
+          <li><a class="nav-link" href="#storage-paths">Storage &amp; Reset</a></li>
+        </ul>
+      </div>
+
+      <div class="nav-group">
+        <p class="nav-group-title">Technical Reference</p>
+        <ul class="nav-list">
+          <li><a class="nav-link" href="#architecture">Architecture</a></li>
+          <li><a class="nav-link" href="#troubleshooting">Troubleshooting</a></li>
+          <li><a class="nav-link" href="#contributing">Contributing &amp; License</a></li>
+        </ul>
+      </div>
+    </aside>
+
+    <main class="content">
+      <!-- Overview -->
+      <section id="overview" class="hero">
+        <div class="badge-row">
+          <span class="badge badge-accent">Apple Silicon</span>
+          <span class="badge">macOS 14.0+</span>
+          <span class="badge">Virtualization.framework</span>
+          <span class="badge">MIT License</span>
+        </div>
+
+        <h1>Appleseed Linux</h1>
+        <p class="lead">
+          A native, lightweight macOS application for running high-performance GUI Linux virtual
+          machines on Apple Silicon using Apple's paravirtualized <code>Virtualization.framework</code> —
+          with zero external dependencies and out-of-the-box local builds.
+        </p>
+
+        <div class="cta-row">
+          <a class="btn btn-primary" href="#quick-start">Get Started</a>
+          <a
+            class="btn btn-secondary"
+            href="https://github.com/benginsternas/appleseed-linux-mac-vm"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            View Repository on GitHub
+          </a>
+        </div>
+
+        <figure class="preview-frame">
+          <img
+            src="assets/screenshot.png"
+            alt="Appleseed Linux running Ubuntu 26.04 Desktop ARM64 on macOS"
+            width="1600"
+            height="1039"
+          />
+          <figcaption>
+            Appleseed Linux booting <code>ubuntu-26.04-desktop-arm64.iso</code> natively on Apple Silicon.
+          </figcaption>
+        </figure>
+      </section>
+
+      <!-- Features -->
+      <section id="features">
+        <h2>Features</h2>
+        <p>
+          Designed around Apple's native paravirtualized Virtio stack for low overhead, predictable
+          scheduling, and clean macOS desktop ergonomics.
+        </p>
+
+        <div class="card-grid">
+          <article class="card">
+            <h3 class="card-title">P-Core CPU &amp; Dynamic RAM</h3>
+            <p>
+              Automatically allocates physical performance cores (<code>hw.perflevel0.physicalcpu</code>)
+              and chooses a balanced default RAM size (4–8 GiB) based on your Mac's memory. Both can be
+              tuned in <strong>Settings</strong>.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Virtio Memory Ballooning</h3>
+            <p>
+              Attaches <code>VZVirtioTraditionalMemoryBalloonDeviceConfiguration</code> so the Linux
+              guest dynamically returns unused RAM pages back to macOS.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Save State &amp; Instant Resume</h3>
+            <p>
+              Suspend your running Linux session to disk via <strong>Machine → Save State &amp; Quit</strong>
+              and resume right where you left off on next launch, with clean-boot fallback if hardware
+              settings change.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">VirtioFS Shared Folder</h3>
+            <p>
+              Exposes <code>~/Virtual Machines/Linux/Shared</code> (or any custom folder) under mount
+              tag <code>share</code> for fast host-to-guest file transfer.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Hardware Entropy RNG</h3>
+            <p>
+              Feeds macOS host randomness into Linux's <code>/dev/random</code> via
+              <code>VZVirtioEntropyDeviceConfiguration</code>, eliminating entropy-starvation startup delays.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Auto-Scaling Display &amp; Clipboard</h3>
+            <p>
+              Starts at <code>1280 × 720</code> with automatic display reconfiguration on window resize,
+              remembered window geometry, unified bidirectional audio, and Spice clipboard sharing.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Graceful ACPI Shutdown + Timeout</h3>
+            <p>
+              Quitting sends an ACPI power-off signal so Linux unmounts drives cleanly. If the guest stops
+              responding, a 15-second timeout sheet lets you Force Stop, Keep Waiting, or Cancel Quit.
+            </p>
+          </article>
+
+          <article class="card">
+            <h3 class="card-title">Safe Setup &amp; Bundle Recovery</h3>
+            <p>
+              Validates <code>Disk.img</code>, <code>NVRAM</code>, and <code>MachineIdentifier</code> on
+              launch, filters ISO selection to <code>.iso</code> files, and never leaves broken bundles
+              behind when setup is cancelled.
+            </p>
+          </article>
+        </div>
+      </section>
+
+      <!-- Quick Start -->
+      <section id="quick-start">
+        <h2>Quick Start</h2>
+
+        <h3>Prerequisites</h3>
+        <ul>
+          <li><strong>Apple Silicon Mac</strong> (M1, M2, M3, M4, or newer)</li>
+          <li><strong>macOS 14.0</strong> or newer</li>
+          <li><strong>Xcode 15</strong> or newer</li>
+          <li>An <strong>ARM64 Linux installer ISO</strong> (for example <code>ubuntu-26.04-desktop-arm64.iso</code>)</li>
+        </ul>
+
+        <div class="callout callout-tip">
+          <p>
+            <strong>No Apple Developer Team required:</strong> The Xcode project is configured with
+            <strong>Sign to Run Locally</strong> (<code>CODE_SIGN_IDENTITY = "-"</code>), so you can
+            clone and run immediately.
+          </p>
+        </div>
+
+        <div class="steps">
+          <div class="step">
+            <span class="step-num">1</span>
+            <div>
+              <h3>Clone the repository</h3>
+              <div class="code-block">
+                <div class="code-block-header">
+                  <span>Terminal</span>
+                  <button class="copy-btn" type="button">Copy</button>
+                </div>
+                <pre><code>git clone https://github.com/benginsternas/appleseed-linux-mac-vm.git
+cd appleseed-linux-mac-vm</code></pre>
+              </div>
+            </div>
+          </div>
+
+          <div class="step">
+            <span class="step-num">2</span>
+            <div>
+              <h3>Open and run in Xcode</h3>
+              <p>
+                Open <code>Linux.xcodeproj</code>, select the <strong>Linux</strong> scheme, and press
+                <kbd>⌘</kbd> + <kbd>R</kbd>.
+              </p>
+            </div>
+          </div>
+
+          <div class="step">
+            <span class="step-num">3</span>
+            <div>
+              <h3>Select your ARM64 Linux ISO</h3>
+              <p>
+                On first launch, Appleseed Linux prompts you to choose a <code>.iso</code> installer image,
+                creates a sparse 64 GiB virtual disk inside <code>~/Virtual Machines/Linux/GUI Linux VM.bundle/</code>,
+                and boots the installer.
+              </p>
+            </div>
+          </div>
+
+          <div class="step">
+            <span class="step-num">4</span>
+            <div>
+              <h3>Boot directly on subsequent launches</h3>
+              <p>
+                Once Linux installation finishes and the guest powers off, launch the app again to boot
+                straight from your virtual disk without re-selecting an ISO.
+              </p>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Controls & Settings -->
+      <section id="controls-settings">
+        <h2>Controls &amp; Settings</h2>
+        <p>
+          Appleseed Linux provides a native macOS <strong>Settings</strong> window (<kbd>⌘</kbd> + <kbd>,</kbd>)
+          and a dedicated <strong>Machine</strong> menu with live menu-state validation.
+        </p>
+
+        <h3>Keyboard Shortcuts &amp; Menu Actions</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Action</th>
+                <th>Menu Location</th>
+                <th>Shortcut</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Open VM Settings</strong></td>
+                <td>Linux → Settings…</td>
+                <td><kbd>⌘</kbd> <kbd>,</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Pause / Resume VM</strong></td>
+                <td>Machine → Pause / Resume</td>
+                <td><kbd>⌘</kbd> <kbd>P</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Save State &amp; Quit</strong></td>
+                <td>Machine → Save State &amp; Quit</td>
+                <td><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>Q</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Graceful Shutdown (ACPI)</strong></td>
+                <td>Machine → Graceful Shutdown</td>
+                <td><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>S</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Capture System Keys</strong></td>
+                <td>Machine → Capture System Keys</td>
+                <td><kbd>⌥</kbd> <kbd>⌘</kbd> <kbd>K</kbd></td>
+              </tr>
+              <tr>
+                <td><strong>Toggle Full Screen</strong></td>
+                <td>View → Enter Full Screen</td>
+                <td><kbd>⌃</kbd> <kbd>⌘</kbd> <kbd>F</kbd></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Configurable Settings</h3>
+        <ul>
+          <li><strong>CPU Cores:</strong> Stepper from minimum to maximum allowed vCPUs (shows recommended P-Core count).</li>
+          <li><strong>Memory (RAM):</strong> Stepper in GiB, automatically capped to keep at least 2 GiB headroom for macOS.</li>
+          <li><strong>Disk Size:</strong> Choose 32, 64, 128, or 256 GB (applies to fresh VM installations).</li>
+          <li><strong>VirtioFS Shared Folder:</strong> Enable/disable sharing, choose any host directory, or reveal it in Finder.</li>
+          <li><strong>Capture macOS System Keys:</strong> Forward shortcuts like <code>Cmd+Tab</code> and Spotlight directly into Linux (applies live without restart).</li>
+        </ul>
+
+        <div class="callout callout-note">
+          <p>
+            <strong>Note:</strong> Hardware and Shared Folder changes take effect on the next VM launch.
+            Keyboard system-key capture updates immediately.
+          </p>
+        </div>
+      </section>
+
+      <!-- Linux Guest Setup -->
+      <section id="linux-guest-setup">
+        <h2>Linux Guest Setup</h2>
+        <p>
+          Run these optional commands inside your Linux guest to unlock bidirectional clipboard sharing,
+          smoother display resizing, and host directory access.
+        </p>
+
+        <h3>1. Clipboard Sharing &amp; Dynamic Resolution</h3>
+        <p>Install the Spice guest agent (Debian / Ubuntu):</p>
+        <div class="code-block">
+          <div class="code-block-header">
+            <span>Linux Guest (Bash)</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>sudo apt update &amp;&amp; sudo apt install -y spice-vdagent</code></pre>
+        </div>
+
+        <h3>2. Mount the Shared Folder (VirtioFS)</h3>
+        <p>Mount the host shared directory (default <code>~/Virtual Machines/Linux/Shared</code>) once:</p>
+        <div class="code-block">
+          <div class="code-block-header">
+            <span>Linux Guest (Bash)</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>sudo mkdir -p /mnt/share
+sudo mount -t virtiofs share /mnt/share</code></pre>
+        </div>
+
+        <p>To auto-mount the shared folder on every Linux boot, add this line to <code>/etc/fstab</code>:</p>
+        <div class="code-block">
+          <div class="code-block-header">
+            <span>/etc/fstab</span>
+            <button class="copy-btn" type="button">Copy</button>
+          </div>
+          <pre><code>share /mnt/share virtiofs rw,nofail 0 0</code></pre>
+        </div>
+      </section>
+
+      <!-- Storage & Reset -->
+      <section id="storage-paths">
+        <h2>Storage &amp; Reset</h2>
+        <p>All VM files are stored cleanly outside your repository in your macOS Home directory:</p>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Path</th>
+                <th>Purpose</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>~/Virtual Machines/Linux/GUI Linux VM.bundle/</code></td>
+                <td>Root bundle containing all state for the virtual machine.</td>
+              </tr>
+              <tr>
+                <td><code>…/Disk.img</code></td>
+                <td>Sparse primary Virtio block disk image (default 64 GiB).</td>
+              </tr>
+              <tr>
+                <td><code>…/NVRAM</code></td>
+                <td>Persistent EFI variable store (<code>VZEFIVariableStore</code>).</td>
+              </tr>
+              <tr>
+                <td><code>…/MachineIdentifier</code></td>
+                <td>Persistent hardware UUID (<code>VZGenericMachineIdentifier</code>).</td>
+              </tr>
+              <tr>
+                <td><code>…/SaveState.vzvmsave</code></td>
+                <td>Temporary snapshot created by <strong>Save State &amp; Quit</strong> and removed after restore.</td>
+              </tr>
+              <tr>
+                <td><code>~/Virtual Machines/Linux/Shared/</code></td>
+                <td>Default VirtioFS Shared Folder (preserved during VM resets).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Resetting &amp; Reinstalling</h3>
+        <p>
+          Choose <strong>Machine → Reset &amp; Reinstall Linux…</strong> to stop the VM, remove the bundle,
+          and pick a fresh ISO image. Your Shared Folder is left untouched.
+        </p>
+      </section>
+
+      <!-- Architecture -->
+      <section id="architecture">
+        <h2>Architecture</h2>
+        <p>
+          The codebase is organized into small, focused Swift modules inside <code>Linux/</code> (synced
+          automatically by Xcode via <code>PBXFileSystemSynchronizedRootGroup</code>).
+        </p>
+
+        <div class="arch-diagram" role="img" aria-label="Architecture diagram from macOS App modules through Virtio devices to Linux ARM64 guest">
+          <div class="arch-col">
+            <p class="arch-col-title">macOS Host App</p>
+            <span class="arch-pill">AppDelegate.swift</span>
+            <span class="arch-pill">ViewController.swift</span>
+            <span class="arch-pill">SettingsWindowController</span>
+            <span class="arch-pill">VMSettings &amp; VMBundle</span>
+            <span class="arch-pill">VMConfigurationBuilder</span>
+          </div>
+          <div class="arch-arrow">⇄</div>
+          <div class="arch-col">
+            <p class="arch-col-title">Virtio / VZ Devices</p>
+            <span class="arch-pill">Virtio Block + USB ISO</span>
+            <span class="arch-pill">Virtio Memory Balloon</span>
+            <span class="arch-pill">Virtio Entropy RNG</span>
+            <span class="arch-pill">Unified Virtio Audio</span>
+            <span class="arch-pill">Spice + VirtioFS</span>
+          </div>
+          <div class="arch-arrow">⇄</div>
+          <div class="arch-col">
+            <p class="arch-col-title">Linux ARM64 Guest</p>
+            <span class="arch-pill">EFI Bootloader</span>
+            <span class="arch-pill">Linux Kernel (arm64)</span>
+            <span class="arch-pill">Virtio Drivers</span>
+            <span class="arch-pill">spice-vdagent</span>
+            <span class="arch-pill">/mnt/share (virtiofs)</span>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>File</th>
+                <th>Responsibility</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>Linux/AppDelegate.swift</code></td>
+                <td>App lifecycle, ISO onboarding, <code>Machine</code> menu actions, Save/Restore state, and graceful shutdown timeout.</td>
+              </tr>
+              <tr>
+                <td><code>Linux/ViewController.swift</code></td>
+                <td>Hosts <code>VZVirtualMachineView</code>, Auto Layout, window frame autosave, subtitle status, and <code>capturesSystemKeys</code>.</td>
+              </tr>
+              <tr>
+                <td><code>Linux/VMBundle.swift</code></td>
+                <td>Bundle paths, completeness validation, sparse disk creation, saved-state cleanup, and <code>VMError</code>.</td>
+              </tr>
+              <tr>
+                <td><code>Linux/VMSettings.swift</code></td>
+                <td><code>UserDefaults</code> persistence and host-aware P-Core / RAM defaults.</td>
+              </tr>
+              <tr>
+                <td><code>Linux/VMConfigurationBuilder.swift</code></td>
+                <td>Builds and validates <code>VZVirtualMachineConfiguration</code> and checks <code>validateSaveRestoreSupport()</code>.</td>
+              </tr>
+              <tr>
+                <td><code>Linux/SettingsWindowController.swift</code></td>
+                <td>Native AppKit preferences window (<kbd>⌘</kbd> <kbd>,</kbd>).</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Troubleshooting -->
+      <section id="troubleshooting">
+        <h2>Troubleshooting</h2>
+
+        <details>
+          <summary>Clipboard sharing or window auto-resize isn't working inside Linux</summary>
+          <p>
+            Make sure <code>spice-vdagent</code> is installed and running inside the Linux guest:
+            <code>sudo apt update &amp;&amp; sudo apt install -y spice-vdagent</code>, then log out and back in
+            (or reboot the guest).
+          </p>
+        </details>
+
+        <details>
+          <summary>My VM booted fresh instead of restoring its saved state</summary>
+          <p>
+            Apple's <code>Virtualization.framework</code> requires the hardware configuration (CPU count,
+            RAM size, shared folder setting) and macOS version to match the saved snapshot. If you changed
+            settings between runs, Appleseed Linux automatically removes the incompatible
+            <code>SaveState.vzvmsave</code> file and performs a clean boot.
+          </p>
+        </details>
+
+        <details>
+          <summary>Linux does not shut down when quitting the app</summary>
+          <p>
+            Quitting sends a graceful ACPI shutdown signal. If Linux is stuck in the bootloader or an
+            unresponsive service, wait 15 seconds — a confirmation sheet will appear with options to
+            <strong>Force Stop</strong>, <strong>Keep Waiting</strong>, or <strong>Cancel Quit</strong>.
+          </p>
+        </details>
+
+        <details>
+          <summary>"Incomplete Virtual Machine Bundle" warning on launch</summary>
+          <p>
+            This occurs if one of <code>Disk.img</code>, <code>NVRAM</code>, or <code>MachineIdentifier</code>
+            is missing from <code>~/Virtual Machines/Linux/GUI Linux VM.bundle/</code>. Choose
+            <strong>Reset &amp; Install Fresh</strong> to recreate the bundle cleanly, or <strong>Quit</strong>
+            to inspect the directory manually.
+          </p>
+        </details>
+      </section>
+
+      <!-- Contributing & License -->
+      <section id="contributing">
+        <h2>Contributing &amp; License</h2>
+        <p>
+          Contributions, bug reports, and feature ideas are welcome! Please follow the project's
+          <a href="https://github.com/benginsternas/appleseed-linux-mac-vm/blob/main/CONTRIBUTING.md" target="_blank" rel="noopener noreferrer">Contributing Guidelines</a>
+          and use <strong>Conventional Commits</strong> (<code>feat(scope):</code>, <code>fix(scope):</code>,
+          <code>docs(scope):</code>, <code>refactor(scope):</code>).
+        </p>
+        <p>
+          Appleseed Linux is open-source software licensed under the
+          <a href="https://github.com/benginsternas/appleseed-linux-mac-vm/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">MIT License</a>
+          (Copyright © 2026 Bengin Sternas).
+        </p>
+      </section>
+    </main>
+  </div>
+
+  <footer class="site-footer">
+    Appleseed Linux · Native Apple Silicon Linux Virtualization · MIT License © 2026 Bengin Sternas
+  </footer>
+
+  <script src="script.js"></script>
+</body>
+</html>

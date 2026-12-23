@@ -4,6 +4,8 @@ A native, lightweight, paravirtualized macOS application for running high-perfor
 
 Built for stability, clean macOS integration, and zero-dependency local builds with `Sign to Run Locally`.
 
+**Documentation:** [benginsternas.github.io/appleseed-linux-mac-vm](https://benginsternas.github.io/appleseed-linux-mac-vm/)
+
 ---
 
 ## Preview
