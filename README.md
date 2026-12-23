@@ -130,3 +130,9 @@ You can reset the VM directly from the menu bar via **Machine → Reset & Reinst
 ## Contributing
 
 Contributions are welcome! Please read our [**Contributing Guidelines**](CONTRIBUTING.md) before opening an Issue or Pull Request.
+
+---
+
+## License
+
+This project is licensed under the [MIT License](LICENSE).
