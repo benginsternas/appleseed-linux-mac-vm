@@ -183,4 +183,14 @@ final class VMSettings {
     var hardwareSummary: String {
         "\(cpuCount) Cores · \(memorySizeGiB) GB RAM"
     }
+
+    func resetToDefaults() {
+        defaults.removeObject(forKey: Key.cpuCount)
+        defaults.removeObject(forKey: Key.memorySizeGiB)
+        defaults.removeObject(forKey: Key.diskSizeGiB)
+        defaults.removeObject(forKey: Key.capturesSystemKeys)
+        defaults.removeObject(forKey: Key.sharedFolderEnabled)
+        defaults.removeObject(forKey: Key.sharedFolderPath)
+        defaults.removeObject(forKey: Key.rosettaEnabled)
+    }
 }

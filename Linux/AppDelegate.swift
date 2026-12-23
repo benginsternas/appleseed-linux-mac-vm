@@ -12,11 +12,12 @@ import UniformTypeIdentifiers
 import Virtualization
 
 @main
-class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NSMenuItemValidation {
 
     // MARK: - Constants
 
     private static let gracefulShutdownTimeoutSeconds: Int = 15
+    private static let projectRepositoryURL = URL(string: "https://github.com/benginsternas/appleseed-linux-mac-vm")!
 
     // MARK: - Properties
 
@@ -32,6 +33,13 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
     private var virtualMachine: VZVirtualMachine?
     private var shutdownTimeoutTask: Task<Void, Never>?
     private var isTerminating = false
+    private var isReinstalling = false
+
+    private lazy var settingsWindowController: SettingsWindowController = {
+        SettingsWindowController(settings: settings) { [weak self] capturesSystemKeys in
+            self?.mainViewController?.setCapturesSystemKeys(capturesSystemKeys)
+        }
+    }()
 
     // MARK: - Window & View Access
 
@@ -93,6 +101,7 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
                 self.virtualMachine = vm
 
                 try await vm.start()
+                isReinstalling = false
                 logger.info("Virtual machine started successfully.")
             } catch {
                 logger.error("Failed to start virtual machine: \(error.localizedDescription, privacy: .public)")
@@ -166,6 +175,175 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
             }
         } else {
             NSApp.terminate(nil)
+        }
+    }
+
+    // MARK: - Menu Actions
+
+    @IBAction func openSettings(_ sender: Any?) {
+        settingsWindowController.showSettings()
+    }
+
+    @IBAction func togglePauseResume(_ sender: Any?) {
+        guard let vm = virtualMachine else { return }
+
+        Task {
+            do {
+                if vm.canPause {
+                    try await vm.pause()
+                    mainViewController?.updateWindowSubtitle("Paused · \(settings.hardwareSummary)")
+                    logger.info("Virtual machine paused.")
+                } else if vm.canResume {
+                    try await vm.resume()
+                    mainViewController?.updateWindowSubtitle(settings.hardwareSummary)
+                    logger.info("Virtual machine resumed.")
+                }
+            } catch {
+                logger.error("Failed to toggle pause/resume: \(error.localizedDescription, privacy: .public)")
+                presentErrorAlert(
+                    title: "Unable to Change VM State",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    @IBAction func gracefulShutdown(_ sender: Any?) {
+        guard let vm = virtualMachine, vm.canRequestStop else { return }
+
+        do {
+            try vm.requestStop()
+            mainViewController?.updateWindowSubtitle("Shutting Down…")
+            logger.info("User triggered graceful ACPI shutdown from menu.")
+        } catch {
+            logger.error("Failed to send graceful shutdown: \(error.localizedDescription, privacy: .public)")
+            presentErrorAlert(
+                title: "Shutdown Request Failed",
+                message: error.localizedDescription
+            )
+        }
+    }
+
+    @IBAction func forceStopVM(_ sender: Any?) {
+        guard let vm = virtualMachine, vm.canStop else { return }
+
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Force Stop Virtual Machine?"
+        alert.informativeText = "Force stopping powers off the Linux guest immediately and may cause unsaved data loss."
+        let stopButton = alert.addButton(withTitle: "Force Stop")
+        stopButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task {
+            do {
+                try await vm.stop()
+                logger.info("Virtual machine force-stopped from menu.")
+                NSApp.terminate(nil)
+            } catch {
+                logger.error("Failed to force-stop VM: \(error.localizedDescription, privacy: .public)")
+                presentErrorAlert(
+                    title: "Force Stop Failed",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    @IBAction func toggleCaptureSystemKeys(_ sender: Any?) {
+        let newState = !settings.capturesSystemKeys
+        mainViewController?.setCapturesSystemKeys(newState)
+        logger.info("Capture system keys toggled to \(newState).")
+    }
+
+    @IBAction func revealVMBundle(_ sender: Any?) {
+        let targetURL = FileManager.default.fileExists(atPath: vmBundle.bundleURL.path)
+            ? vmBundle.bundleURL
+            : VMBundle.baseDirectoryURL
+        NSWorkspace.shared.activateFileViewerSelecting([targetURL])
+    }
+
+    @IBAction func revealSharedFolder(_ sender: Any?) {
+        let url = settings.sharedFolderURL
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    @IBAction func resetAndReinstallVM(_ sender: Any?) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = "Reset & Reinstall Linux?"
+        alert.informativeText = """
+            This permanently deletes your virtual disk, NVRAM, and machine identifier at:
+            \(vmBundle.bundleURL.path)
+
+            Your Shared Folder is not affected.
+            """
+        let resetButton = alert.addButton(withTitle: "Delete & Reinstall")
+        resetButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+
+        Task {
+            isReinstalling = true
+            cancelShutdownTimeout()
+
+            if let vm = virtualMachine, vm.canStop {
+                try? await vm.stop()
+            }
+            virtualMachine = nil
+
+            do {
+                try vmBundle.remove()
+                promptForInstallerISO()
+            } catch {
+                isReinstalling = false
+                presentErrorAlert(
+                    title: "Failed to Delete VM Bundle",
+                    message: error.localizedDescription
+                )
+            }
+        }
+    }
+
+    @IBAction func openProjectHelp(_ sender: Any?) {
+        NSWorkspace.shared.open(Self.projectRepositoryURL)
+    }
+
+    // MARK: - NSMenuItemValidation
+
+    func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
+        switch menuItem.action {
+        case #selector(togglePauseResume(_:)):
+            guard let vm = virtualMachine else {
+                menuItem.title = "Pause"
+                return false
+            }
+            if vm.canResume {
+                menuItem.title = "Resume"
+                return true
+            }
+            menuItem.title = "Pause"
+            return vm.canPause
+
+        case #selector(gracefulShutdown(_:)):
+            return virtualMachine?.canRequestStop ?? false
+
+        case #selector(forceStopVM(_:)):
+            return virtualMachine?.canStop ?? false
+
+        case #selector(toggleCaptureSystemKeys(_:)):
+            menuItem.state = settings.capturesSystemKeys ? .on : .off
+            return true
+
+        case #selector(revealSharedFolder(_:)):
+            return settings.sharedFolderEnabled
+
+        default:
+            return true
         }
     }
 
@@ -311,6 +489,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
     // MARK: - VZVirtualMachineDelegate
 
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
+        guard !isReinstalling else { return }
+
         logger.error("Virtual machine encountered runtime error: \(error.localizedDescription, privacy: .public)")
         cancelShutdownTimeout()
         dismissAttachedSheetIfNeeded()
@@ -328,6 +508,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
     }
 
     func guestDidStop(_ virtualMachine: VZVirtualMachine) {
+        guard !isReinstalling else { return }
+
         logger.info("Guest OS gracefully shut down the virtual machine.")
         cancelShutdownTimeout()
         dismissAttachedSheetIfNeeded()
