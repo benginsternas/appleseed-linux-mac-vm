@@ -49,6 +49,7 @@ Local.xcconfig
 *.qcow2
 *.vmdk
 *.bundle/
+*.vzvmsave
 NVRAM
 MachineIdentifier
 

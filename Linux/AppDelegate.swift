@@ -32,6 +32,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NS
 
     private var virtualMachine: VZVirtualMachine?
     private var shutdownTimeoutTask: Task<Void, Never>?
+    private var supportsSaveRestore = false
+    private var isSavingState = false
     private var isTerminating = false
     private var isReinstalling = false
 
@@ -97,8 +99,28 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NS
                 let vm = VZVirtualMachine(configuration: configuration)
                 try attachToMainView(vm)
 
+                self.supportsSaveRestore = configurationBuilder.supportsSaveRestore(configuration)
                 vm.delegate = self
                 self.virtualMachine = vm
+
+                if !needsInstall && supportsSaveRestore && vmBundle.hasSavedState {
+                    mainViewController?.updateWindowSubtitle("Restoring Saved State…")
+                    do {
+                        try await vm.restoreMachineStateFrom(url: vmBundle.savedStateURL)
+                        vmBundle.removeSavedState()
+                        try await vm.resume()
+                        mainViewController?.updateWindowSubtitle(settings.hardwareSummary)
+                        isReinstalling = false
+                        logger.info("Virtual machine restored from saved state.")
+                        return
+                    } catch {
+                        logger.warning("Failed to restore saved state; falling back to clean boot: \(error.localizedDescription, privacy: .public)")
+                        vmBundle.removeSavedState()
+                        mainViewController?.updateWindowSubtitle(settings.hardwareSummary)
+                    }
+                } else if vmBundle.hasSavedState {
+                    vmBundle.removeSavedState()
+                }
 
                 try await vm.start()
                 isReinstalling = false
@@ -204,6 +226,51 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NS
                     title: "Unable to Change VM State",
                     message: error.localizedDescription
                 )
+            }
+        }
+    }
+
+    @IBAction func saveStateAndQuit(_ sender: Any?) {
+        guard let vm = virtualMachine, supportsSaveRestore, !isSavingState, !isTerminating else { return }
+
+        isSavingState = true
+        mainViewController?.updateWindowSubtitle("Saving VM State…")
+
+        Task {
+            do {
+                if vm.canPause {
+                    try await vm.pause()
+                }
+
+                vmBundle.removeSavedState()
+                try await vm.saveMachineStateTo(url: vmBundle.savedStateURL)
+                logger.info("Saved virtual machine state to \(self.vmBundle.savedStateURL.path, privacy: .public).")
+
+                isSavingState = false
+                if isTerminating {
+                    NSApp.reply(toApplicationShouldTerminate: true)
+                } else {
+                    NSApp.terminate(nil)
+                }
+            } catch {
+                logger.error("Failed to save VM state: \(error.localizedDescription, privacy: .public)")
+                vmBundle.removeSavedState()
+                isSavingState = false
+
+                if vm.canResume {
+                    try? await vm.resume()
+                }
+                mainViewController?.updateWindowSubtitle(settings.hardwareSummary)
+
+                presentErrorAlert(
+                    title: "Unable to Save VM State",
+                    message: error.localizedDescription
+                )
+
+                if isTerminating {
+                    isTerminating = false
+                    NSApp.reply(toApplicationShouldTerminate: false)
+                }
             }
         }
     }
@@ -329,11 +396,17 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NS
             menuItem.title = "Pause"
             return vm.canPause
 
+        case #selector(saveStateAndQuit(_:)):
+            guard let vm = virtualMachine, supportsSaveRestore, !isSavingState, !isTerminating else {
+                return false
+            }
+            return vm.canPause || vm.state == .paused
+
         case #selector(gracefulShutdown(_:)):
-            return virtualMachine?.canRequestStop ?? false
+            return !isSavingState && (virtualMachine?.canRequestStop ?? false)
 
         case #selector(forceStopVM(_:)):
-            return virtualMachine?.canStop ?? false
+            return !isSavingState && (virtualMachine?.canStop ?? false)
 
         case #selector(toggleCaptureSystemKeys(_:)):
             menuItem.state = settings.capturesSystemKeys ? .on : .off
@@ -454,6 +527,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate, NS
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isSavingState {
+            isTerminating = true
+            return .terminateLater
+        }
+
         if isTerminating {
             return .terminateLater
         }

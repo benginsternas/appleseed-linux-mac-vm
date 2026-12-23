@@ -73,6 +73,17 @@ struct VMConfigurationBuilder {
         return configuration
     }
 
+    /// Checks whether the given validated configuration supports saving and restoring VM state.
+    func supportsSaveRestore(_ configuration: VZVirtualMachineConfiguration) -> Bool {
+        do {
+            try configuration.validateSaveRestoreSupport()
+            return true
+        } catch {
+            logger.info("Save/restore state unavailable for this configuration: \(error.localizedDescription, privacy: .public)")
+            return false
+        }
+    }
+
     // MARK: - Platform & Persistence
 
     private func createAndSaveMachineIdentifier() throws -> VZGenericMachineIdentifier {

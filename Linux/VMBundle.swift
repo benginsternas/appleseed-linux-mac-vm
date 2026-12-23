@@ -14,6 +14,11 @@ struct VMBundle {
     var diskImageURL: URL { bundleURL.appendingPathComponent("Disk.img", isDirectory: false) }
     var efiVariableStoreURL: URL { bundleURL.appendingPathComponent("NVRAM", isDirectory: false) }
     var machineIdentifierURL: URL { bundleURL.appendingPathComponent("MachineIdentifier", isDirectory: false) }
+    var savedStateURL: URL { bundleURL.appendingPathComponent("SaveState.vzvmsave", isDirectory: false) }
+
+    var hasSavedState: Bool {
+        FileManager.default.fileExists(atPath: savedStateURL.path)
+    }
 
     enum State {
         case missing
@@ -75,6 +80,12 @@ struct VMBundle {
         }
 
         try diskFileHandle.truncate(atOffset: diskSizeBytes)
+    }
+
+    func removeSavedState() {
+        if hasSavedState {
+            try? FileManager.default.removeItem(at: savedStateURL)
+        }
     }
 
     func remove() throws {
