@@ -6,98 +6,140 @@
 //  Copyright © 2026 Bengin Sternas. All rights reserved.
 //
 
+import Cocoa
+import Darwin
+import OSLog
+import UniformTypeIdentifiers
 import Virtualization
 
-// MARK: - VM Bundle and Storage Path Configuration
+// MARK: - VM Bundle Paths & Validation
 
-/// The target base path where the virtual machine bundle is stored.
-/// Putting this inside the standard "Virtual Machines" subdirectory keeps the user's home folder clean and organized.
-let vmBundlePath = NSHomeDirectory() + "/Virtual Machines/GUI Linux VM.bundle/"
+private struct VMBundle {
+    let bundleURL: URL
 
-/// The absolute path of the paravirtualized primary disk image.
-let mainDiskImagePath = vmBundlePath + "Disk.img"
+    var diskImageURL: URL { bundleURL.appendingPathComponent("Disk.img", isDirectory: false) }
+    var efiVariableStoreURL: URL { bundleURL.appendingPathComponent("NVRAM", isDirectory: false) }
+    var machineIdentifierURL: URL { bundleURL.appendingPathComponent("MachineIdentifier", isDirectory: false) }
 
-/// The absolute path of the EFI NVRAM variable store.
-let efiVariableStorePath = vmBundlePath + "NVRAM"
+    enum State {
+        case missing
+        case complete
+        case incomplete(missingFiles: [String])
+    }
 
-/// The absolute path of the machine identifier for persistence.
-let machineIdentifierPath = vmBundlePath + "MachineIdentifier"
+    static var `default`: VMBundle {
+        let url = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Virtual Machines", isDirectory: true)
+            .appendingPathComponent("Linux", isDirectory: true)
+            .appendingPathComponent("GUI Linux VM.bundle", isDirectory: true)
+        return VMBundle(bundleURL: url)
+    }
+
+    var state: State {
+        let fileManager = FileManager.default
+        guard fileManager.fileExists(atPath: bundleURL.path) else {
+            return .missing
+        }
+
+        let requiredFiles: [(name: String, url: URL)] = [
+            ("Disk.img", diskImageURL),
+            ("NVRAM", efiVariableStoreURL),
+            ("MachineIdentifier", machineIdentifierURL),
+        ]
+
+        let missing = requiredFiles
+            .filter { !fileManager.fileExists(atPath: $0.url.path) }
+            .map(\.name)
+
+        return missing.isEmpty ? .complete : .incomplete(missingFiles: missing)
+    }
+}
+
+// MARK: - VM Errors
+
+private enum VMError: LocalizedError {
+    case diskCreationFailed(URL)
+    case missingInstallerISO
+    case invalidMachineIdentifier(URL)
+    case missingEFIVariableStore(URL)
+    case missingMainWindow
+
+    var errorDescription: String? {
+        switch self {
+        case let .diskCreationFailed(url):
+            return "Failed to create the virtual disk image at \(url.path)."
+        case .missingInstallerISO:
+            return "No Linux installation ISO image was selected."
+        case let .invalidMachineIdentifier(url):
+            return "The machine identifier at \(url.path) is missing or corrupted."
+        case let .missingEFIVariableStore(url):
+            return "The EFI NVRAM variable store at \(url.path) does not exist."
+        case .missingMainWindow:
+            return "Failed to locate the main application window for displaying the virtual machine."
+        }
+    }
+}
 
 @main
 class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
 
-    // MARK: - IBOutlets
+    // MARK: - Constants
 
-    @IBOutlet var window: NSWindow!
-
-    @IBOutlet weak var virtualMachineView: VZVirtualMachineView!
+    private static let defaultDiskSizeBytes: UInt64 = 64 * 1024 * 1024 * 1024 // 64 GiB
+    private static let defaultMemorySizeBytes: UInt64 = 4 * 1024 * 1024 * 1024 // 4 GiB
+    private static let gracefulShutdownTimeoutSeconds: Int = 15
 
     // MARK: - Private Properties
 
-    /// The virtual machine instance.
-    private var virtualMachine: VZVirtualMachine!
+    private let logger = Logger(
+        subsystem: Bundle.main.bundleIdentifier ?? "com.benginsternas.Linux",
+        category: "VirtualMachine"
+    )
 
-    /// The URL of the installer ISO image, used when setting up the VM for the first time.
-    private var installerISOPath: URL?
-
-    /// Flag indicating whether the virtual machine needs a fresh installation.
-    private var needsInstall = true
-
-    // MARK: - Initializer
-
-    override init() {
-        super.init()
-    }
+    private let vmBundle = VMBundle.default
+    private var virtualMachine: VZVirtualMachine?
+    private var shutdownTimeoutTask: Task<Void, Never>?
+    private var isTerminating = false
 
     // MARK: - VM Bundle & Disk Initialization
 
-    /// Creates the main virtual machine bundle directory.
-    private func createVMBundle() {
-        do {
-            // Using withIntermediateDirectories: true ensures the parent "Virtual Machines" directory is automatically created if it does not exist.
-            try FileManager.default.createDirectory(atPath: vmBundlePath, withIntermediateDirectories: true)
-        } catch {
-            fatalError("Failed to create virtual machine bundle directory at: \(vmBundlePath)")
-        }
-    }
+    /// Creates the virtual machine bundle directory and its 64 GiB sparse primary disk image.
+    private func createVMBundleAndDisk() throws {
+        try FileManager.default.createDirectory(
+            at: vmBundle.bundleURL,
+            withIntermediateDirectories: true
+        )
 
-    /// Creates an empty primary disk image for the virtual machine guest OS.
-    private func createMainDiskImage() {
-        let diskCreated = FileManager.default.createFile(atPath: mainDiskImagePath, contents: nil, attributes: nil)
-        if !diskCreated {
-            fatalError("Failed to create the main disk image.")
+        guard FileManager.default.createFile(
+            atPath: vmBundle.diskImageURL.path,
+            contents: nil,
+            attributes: nil
+        ) else {
+            throw VMError.diskCreationFailed(vmBundle.diskImageURL)
         }
 
-        guard let mainDiskFileHandle = try? FileHandle(forWritingTo: URL(fileURLWithPath: mainDiskImagePath)) else {
-            fatalError("Failed to acquire write-handle for the main disk image.")
+        let diskFileHandle = try FileHandle(forWritingTo: vmBundle.diskImageURL)
+        defer {
+            try? diskFileHandle.close()
         }
 
-        do {
-            // Pre-allocate a 64 GB sparse disk image for the guest OS.
-            try mainDiskFileHandle.truncate(atOffset: 64 * 1024 * 1024 * 1024)
-        } catch {
-            fatalError("Failed to pre-allocate/truncate the main disk image space.")
-        }
+        try diskFileHandle.truncate(atOffset: Self.defaultDiskSizeBytes)
     }
 
     // MARK: - Virtual Device Configurations
 
-    /// Configures the paravirtualized primary block device.
-    /// - Returns: A configured `VZVirtioBlockDeviceConfiguration` instance.
-    private func createBlockDeviceConfiguration() -> VZVirtioBlockDeviceConfiguration {
-        guard let mainDiskAttachment = try? VZDiskImageStorageDeviceAttachment(url: URL(fileURLWithPath: mainDiskImagePath), readOnly: false) else {
-            fatalError("Failed to create main disk storage device attachment.")
-        }
-
-        let mainDisk = VZVirtioBlockDeviceConfiguration(attachment: mainDiskAttachment)
-        return mainDisk
+    private func createBlockDeviceConfiguration() throws -> VZVirtioBlockDeviceConfiguration {
+        let mainDiskAttachment = try VZDiskImageStorageDeviceAttachment(
+            url: vmBundle.diskImageURL,
+            readOnly: false
+        )
+        return VZVirtioBlockDeviceConfiguration(attachment: mainDiskAttachment)
     }
 
     /// Computes the CPU count for the guest VM based on physical performance cores.
     ///
-    /// Dynamically queries physical performance cores (P-Cores) on Apple Silicon to ensure threads execute exclusively
-    /// on high-speed hardware blocks, avoiding context switching overhead with efficiency (E) cores.
-    /// - Returns: The number of CPU cores to allocate.
+    /// Dynamically queries physical performance cores (P-Cores) on Apple Silicon to ensure threads execute
+    /// primarily on high-speed hardware blocks, avoiding scheduling overhead with efficiency (E) cores.
     private func computeCPUCount() -> Int {
         var performanceCores: Int32 = 0
         var size = MemoryLayout<Int32>.size
@@ -105,10 +147,8 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
 
         var virtualCPUCount: Int
         if result == 0 && performanceCores > 0 {
-            // Allocate exactly the number of physical performance cores to bypass E-cores.
             virtualCPUCount = Int(performanceCores)
         } else {
-            // Fallback for Intel or systems where sysctl fails.
             let totalAvailableCPUs = ProcessInfo.processInfo.processorCount
             virtualCPUCount = totalAvailableCPUs <= 1 ? 1 : totalAvailableCPUs - 1
         }
@@ -120,257 +160,353 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
     }
 
     /// Computes the RAM allocation for the guest VM.
-    ///
-    /// Allocates a stable, standard 4 GiB RAM configuration to prevent host-side memory pressure
-    /// and page-swapping delays on the host SSD.
-    /// - Returns: Memory size in bytes.
     private func computeMemorySize() -> UInt64 {
-        var memorySize = (4 * 1024 * 1024 * 1024) as UInt64 // 4 GiB
+        var memorySize = Self.defaultMemorySizeBytes
         memorySize = max(memorySize, VZVirtualMachineConfiguration.minimumAllowedMemorySize)
         memorySize = min(memorySize, VZVirtualMachineConfiguration.maximumAllowedMemorySize)
 
         return memorySize
     }
 
-    /// Generates and persists a generic machine identifier.
-    /// - Returns: The newly created `VZGenericMachineIdentifier`.
-    private func createAndSaveMachineIdentifier() -> VZGenericMachineIdentifier {
+    private func createAndSaveMachineIdentifier() throws -> VZGenericMachineIdentifier {
         let machineIdentifier = VZGenericMachineIdentifier()
-
-        // Store the machine identifier to disk so it can be restored on subsequent boots.
-        try! machineIdentifier.dataRepresentation.write(to: URL(fileURLWithPath: machineIdentifierPath))
+        try machineIdentifier.dataRepresentation.write(to: vmBundle.machineIdentifierURL, options: .atomic)
         return machineIdentifier
     }
 
-    /// Restores a previously saved generic machine identifier from disk.
-    /// - Returns: The retrieved `VZGenericMachineIdentifier`.
-    private func retrieveMachineIdentifier() -> VZGenericMachineIdentifier {
-        guard let machineIdentifierData = try? Data(contentsOf: URL(fileURLWithPath: machineIdentifierPath)) else {
-            fatalError("Failed to retrieve the machine identifier data.")
+    private func retrieveMachineIdentifier() throws -> VZGenericMachineIdentifier {
+        let data = try Data(contentsOf: vmBundle.machineIdentifierURL)
+        guard let machineIdentifier = VZGenericMachineIdentifier(dataRepresentation: data) else {
+            throw VMError.invalidMachineIdentifier(vmBundle.machineIdentifierURL)
         }
-
-        guard let machineIdentifier = VZGenericMachineIdentifier(dataRepresentation: machineIdentifierData) else {
-            fatalError("Failed to restore the machine identifier.")
-        }
-
         return machineIdentifier
     }
 
-    /// Creates a fresh EFI variable NVRAM store.
-    /// - Returns: The newly created `VZEFIVariableStore`.
-    private func createEFIVariableStore() -> VZEFIVariableStore {
-        guard let efiVariableStore = try? VZEFIVariableStore(creatingVariableStoreAt: URL(fileURLWithPath: efiVariableStorePath)) else {
-            fatalError("Failed to create the EFI variable store.")
-        }
-
-        return efiVariableStore
+    private func createEFIVariableStore() throws -> VZEFIVariableStore {
+        return try VZEFIVariableStore(creatingVariableStoreAt: vmBundle.efiVariableStoreURL)
     }
 
-    /// Restores the existing EFI variable NVRAM store.
-    /// - Returns: The retrieved `VZEFIVariableStore`.
-    private func retrieveEFIVariableStore() -> VZEFIVariableStore {
-        if !FileManager.default.fileExists(atPath: efiVariableStorePath) {
-            fatalError("EFI variable store NVRAM file does not exist.")
+    private func retrieveEFIVariableStore() throws -> VZEFIVariableStore {
+        guard FileManager.default.fileExists(atPath: vmBundle.efiVariableStoreURL.path) else {
+            throw VMError.missingEFIVariableStore(vmBundle.efiVariableStoreURL)
         }
-
-        return VZEFIVariableStore(url: URL(fileURLWithPath: efiVariableStorePath))
+        return VZEFIVariableStore(url: vmBundle.efiVariableStoreURL)
     }
 
-    /// Configures a USB mass storage device mapping the installer ISO image.
-    /// - Returns: A configured `VZUSBMassStorageDeviceConfiguration`.
-    private func createUSBMassStorageDeviceConfiguration() -> VZUSBMassStorageDeviceConfiguration {
-        guard let installerDiskAttachment = try? VZDiskImageStorageDeviceAttachment(url: installerISOPath!, readOnly: true) else {
-            fatalError("Failed to create installer's disk attachment.")
-        }
-
+    private func createUSBMassStorageDeviceConfiguration(isoURL: URL) throws -> VZUSBMassStorageDeviceConfiguration {
+        let installerDiskAttachment = try VZDiskImageStorageDeviceAttachment(url: isoURL, readOnly: true)
         return VZUSBMassStorageDeviceConfiguration(attachment: installerDiskAttachment)
     }
 
-    /// Configures a paravirtualized network interface using NAT (Network Address Translation).
-    /// - Returns: A configured `VZVirtioNetworkDeviceConfiguration`.
     private func createNetworkDeviceConfiguration() -> VZVirtioNetworkDeviceConfiguration {
         let networkDevice = VZVirtioNetworkDeviceConfiguration()
         networkDevice.attachment = VZNATNetworkDeviceAttachment()
-
         return networkDevice
     }
 
-    /// Configures a paravirtualized Virtio graphics device.
-    /// - Returns: A configured `VZVirtioGraphicsDeviceConfiguration`.
     private func createGraphicsDeviceConfiguration() -> VZVirtioGraphicsDeviceConfiguration {
         let graphicsDevice = VZVirtioGraphicsDeviceConfiguration()
         graphicsDevice.scanouts = [
             VZVirtioGraphicsScanoutConfiguration(widthInPixels: 1280, heightInPixels: 720)
         ]
-
         return graphicsDevice
     }
 
-    /// Configures the paravirtualized audio input stream (Microphone).
-    /// - Returns: A configured `VZVirtioSoundDeviceConfiguration`.
     private func createInputAudioDeviceConfiguration() -> VZVirtioSoundDeviceConfiguration {
         let inputAudioDevice = VZVirtioSoundDeviceConfiguration()
         let inputStream = VZVirtioSoundDeviceInputStreamConfiguration()
         inputStream.source = VZHostAudioInputStreamSource()
-
         inputAudioDevice.streams = [inputStream]
         return inputAudioDevice
     }
 
-    /// Configures the paravirtualized audio output stream (Speakers).
-    /// - Returns: A configured `VZVirtioSoundDeviceConfiguration`.
     private func createOutputAudioDeviceConfiguration() -> VZVirtioSoundDeviceConfiguration {
         let outputAudioDevice = VZVirtioSoundDeviceConfiguration()
         let outputStream = VZVirtioSoundDeviceOutputStreamConfiguration()
         outputStream.sink = VZHostAudioOutputStreamSink()
-
         outputAudioDevice.streams = [outputStream]
         return outputAudioDevice
     }
 
-    /// Configures a Spice Agent console device to support guest-to-host integrations like clipboard sharing.
-    /// - Returns: A configured `VZVirtioConsoleDeviceConfiguration`.
     private func createSpiceAgentConsoleDeviceConfiguration() -> VZVirtioConsoleDeviceConfiguration {
         let consoleDevice = VZVirtioConsoleDeviceConfiguration()
         let spiceAgentPort = VZVirtioConsolePortConfiguration()
         spiceAgentPort.name = VZSpiceAgentPortAttachment.spiceAgentPortName
-        spiceAgentPort.attachment = VZSpiceAgentPortAttachment()
-        consoleDevice.ports[0] = spiceAgentPort
 
+        let spiceAttachment = VZSpiceAgentPortAttachment()
+        spiceAttachment.sharesClipboard = true
+        spiceAgentPort.attachment = spiceAttachment
+
+        consoleDevice.ports[0] = spiceAgentPort
         return consoleDevice
     }
 
-    /// Configures a Virtio entropy device to provide a hardware source of randomness to the guest OS.
-    /// This prevents entropy starvation, which causes severe delays (often ~1 minute) when launching applications.
-    /// - Returns: A configured `VZVirtioEntropyDeviceConfiguration`.
     private func createEntropyDeviceConfiguration() -> VZVirtioEntropyDeviceConfiguration {
         return VZVirtioEntropyDeviceConfiguration()
     }
 
-    // MARK: - VM Creation and Lifecycle Management
+    // MARK: - VM Creation and Startup
 
-    /// Compiles all virtual device configurations, instantiates the VM, and performs integrity validation.
-    func createVirtualMachine() {
-        let virtualMachineConfiguration = VZVirtualMachineConfiguration()
-
-        virtualMachineConfiguration.cpuCount = computeCPUCount()
-        virtualMachineConfiguration.memorySize = computeMemorySize()
+    private func buildVirtualMachine(needsInstall: Bool, installerISOURL: URL?) throws -> VZVirtualMachine {
+        let configuration = VZVirtualMachineConfiguration()
+        configuration.cpuCount = computeCPUCount()
+        configuration.memorySize = computeMemorySize()
 
         let platform = VZGenericPlatformConfiguration()
         let bootloader = VZEFIBootLoader()
-        let disksArray = NSMutableArray()
+        var disks: [VZStorageDeviceConfiguration] = []
 
         if needsInstall {
-            // Fresh install path: Generate persistent identifier & variable store and plug in the ISO
-            platform.machineIdentifier = createAndSaveMachineIdentifier()
-            bootloader.variableStore = createEFIVariableStore()
-            disksArray.add(createUSBMassStorageDeviceConfiguration())
+            guard let installerISOURL else {
+                throw VMError.missingInstallerISO
+            }
+            platform.machineIdentifier = try createAndSaveMachineIdentifier()
+            bootloader.variableStore = try createEFIVariableStore()
+            disks.append(try createUSBMassStorageDeviceConfiguration(isoURL: installerISOURL))
         } else {
-            // Subsequent boot path: Restore persistent identity and variables
-            platform.machineIdentifier = retrieveMachineIdentifier()
-            bootloader.variableStore = retrieveEFIVariableStore()
+            platform.machineIdentifier = try retrieveMachineIdentifier()
+            bootloader.variableStore = try retrieveEFIVariableStore()
         }
 
-        virtualMachineConfiguration.platform = platform
-        virtualMachineConfiguration.bootLoader = bootloader
+        configuration.platform = platform
+        configuration.bootLoader = bootloader
 
-        // Mount primary OS virtual disk image
-        disksArray.add(createBlockDeviceConfiguration())
-        guard let disks = disksArray as? [VZStorageDeviceConfiguration] else {
-            fatalError("Invalid storage devices array configuration.")
-        }
-        virtualMachineConfiguration.storageDevices = disks
+        disks.append(try createBlockDeviceConfiguration())
+        configuration.storageDevices = disks
 
-        // Attach communication, display, input, sound, and input devices
-        virtualMachineConfiguration.networkDevices = [createNetworkDeviceConfiguration()]
-        virtualMachineConfiguration.graphicsDevices = [createGraphicsDeviceConfiguration()]
-        virtualMachineConfiguration.audioDevices = [createInputAudioDeviceConfiguration(), createOutputAudioDeviceConfiguration()]
-        virtualMachineConfiguration.entropyDevices = [createEntropyDeviceConfiguration()]
+        configuration.networkDevices = [createNetworkDeviceConfiguration()]
+        configuration.graphicsDevices = [createGraphicsDeviceConfiguration()]
+        configuration.audioDevices = [
+            createInputAudioDeviceConfiguration(),
+            createOutputAudioDeviceConfiguration(),
+        ]
+        configuration.entropyDevices = [createEntropyDeviceConfiguration()]
+        configuration.keyboards = [VZUSBKeyboardConfiguration()]
+        configuration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
+        configuration.consoleDevices = [createSpiceAgentConsoleDeviceConfiguration()]
 
-        virtualMachineConfiguration.keyboards = [VZUSBKeyboardConfiguration()]
-        virtualMachineConfiguration.pointingDevices = [VZUSBScreenCoordinatePointingDeviceConfiguration()]
-        virtualMachineConfiguration.consoleDevices = [createSpiceAgentConsoleDeviceConfiguration()]
-
-        // Perform configuration validation check before booting
-        try! virtualMachineConfiguration.validate()
-        virtualMachine = VZVirtualMachine(configuration: virtualMachineConfiguration)
+        try configuration.validate()
+        return VZVirtualMachine(configuration: configuration)
     }
 
-    /// Initializes and boots the virtual machine asynchronously.
-    func configureAndStartVirtualMachine() {
-        DispatchQueue.main.async {
-            self.createVirtualMachine()
+    private var mainWindow: NSWindow? {
+        NSApp.windows.first(where: { $0.contentViewController is ViewController })
+            ?? NSApp.windows.first(where: { $0.isKeyWindow || $0.isVisible })
+            ?? NSApp.windows.first
+    }
 
-            // Programmatic fallback: If the virtualMachineView outlet was not connected in the storyboard,
-            // the window content view is retrieved to dynamically instantiate and embed the VZVirtualMachineView.
-            if self.virtualMachineView == nil {
-                guard let window = NSApp.windows.first(where: { $0.isKeyWindow || $0.isVisible }) ?? NSApp.windows.first else {
-                    fatalError("Failed to find the main application window.")
+    private func attachToMainView(_ vm: VZVirtualMachine) throws {
+        guard let window = mainWindow else {
+            throw VMError.missingMainWindow
+        }
+
+        if let viewController = window.contentViewController as? ViewController {
+            viewController.attach(virtualMachine: vm)
+            return
+        }
+
+        // Programmatic fallback if the storyboard's contentViewController was customized or replaced.
+        guard let contentView = window.contentView else {
+            throw VMError.missingMainWindow
+        }
+
+        let vmView = VZVirtualMachineView(frame: contentView.bounds)
+        vmView.autoresizingMask = [.width, .height]
+        vmView.automaticallyReconfiguresDisplay = true
+        vmView.virtualMachine = vm
+        contentView.addSubview(vmView)
+    }
+
+    private func configureAndStartVirtualMachine(needsInstall: Bool, installerISOURL: URL?) {
+        Task {
+            var createdBundleDuringSetup = false
+            do {
+                if needsInstall {
+                    try createVMBundleAndDisk()
+                    createdBundleDuringSetup = true
                 }
 
-                guard let contentView = window.contentView else {
-                    fatalError("Failed to find the main window's contentView.")
+                let vm = try buildVirtualMachine(needsInstall: needsInstall, installerISOURL: installerISOURL)
+                try attachToMainView(vm)
+
+                vm.delegate = self
+                self.virtualMachine = vm
+
+                try await vm.start()
+                logger.info("Virtual machine started successfully.")
+            } catch {
+                logger.error("Failed to start virtual machine: \(error.localizedDescription, privacy: .public)")
+
+                if createdBundleDuringSetup {
+                    try? FileManager.default.removeItem(at: vmBundle.bundleURL)
+                    logger.info("Cleaned up incomplete VM bundle after failed setup.")
                 }
 
-                let vmView = VZVirtualMachineView(frame: contentView.bounds)
-                vmView.autoresizingMask = [.width, .height]
-                contentView.addSubview(vmView)
-
-                self.virtualMachineView = vmView
+                presentErrorAlert(
+                    title: "Unable to Start Virtual Machine",
+                    message: error.localizedDescription
+                )
+                NSApp.terminate(nil)
             }
-
-            self.virtualMachineView.virtualMachine = self.virtualMachine
-
-            if #available(macOS 14.0, *) {
-                // Configures the view to automatically scale the guest display resolution
-                // when the macOS host window is resized.
-                self.virtualMachineView.automaticallyReconfiguresDisplay = true
-            }
-
-            self.virtualMachine.delegate = self
-            self.virtualMachine.start(completionHandler: { (result) in
-                switch result {
-                case let .failure(error):
-                    fatalError("Virtual machine failed to start with error: \(error)")
-
-                default:
-                    print("Virtual machine successfully started.")
-                }
-            })
         }
     }
 
-    // MARK: - NSApplicationDelegate Methods
+    // MARK: - First-Run ISO Selection & Incomplete Bundle Recovery
+
+    private func promptForInstallerISO() {
+        let openPanel = NSOpenPanel()
+        openPanel.title = "Select Linux Installation ISO"
+        openPanel.message = "Choose an ARM64 Linux installer ISO image to set up your virtual machine."
+        openPanel.canChooseFiles = true
+        openPanel.allowsMultipleSelection = false
+        openPanel.canChooseDirectories = false
+        openPanel.canCreateDirectories = false
+
+        if let isoType = UTType(filenameExtension: "iso") {
+            openPanel.allowedContentTypes = [isoType]
+        }
+
+        openPanel.begin { [weak self] result in
+            guard let self else { return }
+
+            guard result == .OK, let selectedURL = openPanel.url else {
+                self.logger.info("ISO selection cancelled by user; exiting cleanly.")
+                NSApp.terminate(nil)
+                return
+            }
+
+            self.configureAndStartVirtualMachine(needsInstall: true, installerISOURL: selectedURL)
+        }
+    }
+
+    private func handleIncompleteBundle(missingFiles: [String]) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Incomplete Virtual Machine Bundle"
+        alert.informativeText = """
+            The VM bundle at \(vmBundle.bundleURL.path) is missing required files (\(missingFiles.joined(separator: ", "))).
+
+            You can reset the incomplete bundle and start a fresh installation, or quit to inspect the directory manually.
+            """
+        let resetButton = alert.addButton(withTitle: "Reset & Install Fresh")
+        resetButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Quit")
+
+        let response = alert.runModal()
+        if response == .alertFirstButtonReturn {
+            do {
+                try FileManager.default.removeItem(at: vmBundle.bundleURL)
+                promptForInstallerISO()
+            } catch {
+                presentErrorAlert(
+                    title: "Failed to Reset VM Bundle",
+                    message: error.localizedDescription
+                )
+                NSApp.terminate(nil)
+            }
+        } else {
+            NSApp.terminate(nil)
+        }
+    }
+
+    // MARK: - Shutdown Timeout & Alerts
+
+    private func scheduleShutdownTimeout() {
+        shutdownTimeoutTask?.cancel()
+        shutdownTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.gracefulShutdownTimeoutSeconds))
+            guard !Task.isCancelled, let self, self.isTerminating else { return }
+            guard let vm = self.virtualMachine, vm.state == .running || vm.state == .starting else { return }
+
+            self.logger.warning("Graceful shutdown timed out after \(Self.gracefulShutdownTimeoutSeconds)s.")
+            self.presentShutdownTimeoutAlert()
+        }
+    }
+
+    private func cancelShutdownTimeout() {
+        shutdownTimeoutTask?.cancel()
+        shutdownTimeoutTask = nil
+    }
+
+    private func dismissAttachedSheetIfNeeded() {
+        if let window = mainWindow, let sheet = window.attachedSheet {
+            window.endSheet(sheet)
+        }
+    }
+
+    private func presentShutdownTimeoutAlert() {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Virtual Machine Is Still Shutting Down"
+        alert.informativeText = "The Linux guest has not responded to the graceful shutdown request yet. Force stopping may cause unsaved data loss."
+
+        let forceStopButton = alert.addButton(withTitle: "Force Stop")
+        forceStopButton.hasDestructiveAction = true
+        alert.addButton(withTitle: "Keep Waiting")
+        alert.addButton(withTitle: "Cancel Quit")
+
+        let handleResponse: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self, self.isTerminating else { return }
+
+            switch response {
+            case .alertFirstButtonReturn:
+                self.forceStopAndTerminate()
+            case .alertSecondButtonReturn:
+                self.scheduleShutdownTimeout()
+            default:
+                self.isTerminating = false
+                self.cancelShutdownTimeout()
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
+        }
+
+        if let window = mainWindow {
+            alert.beginSheetModal(for: window, completionHandler: handleResponse)
+        } else {
+            handleResponse(alert.runModal())
+        }
+    }
+
+    private func forceStopAndTerminate() {
+        cancelShutdownTimeout()
+
+        guard let vm = virtualMachine, vm.canStop else {
+            NSApp.reply(toApplicationShouldTerminate: true)
+            return
+        }
+
+        Task {
+            do {
+                try await vm.stop()
+                logger.info("Virtual machine force-stopped.")
+            } catch {
+                logger.error("Failed to force-stop virtual machine: \(error.localizedDescription, privacy: .public)")
+            }
+            NSApp.reply(toApplicationShouldTerminate: true)
+        }
+    }
+
+    private func presentErrorAlert(title: String, message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .critical
+        alert.messageText = title
+        alert.informativeText = message
+        alert.addButton(withTitle: "OK")
+        alert.runModal()
+    }
+
+    // MARK: - NSApplicationDelegate
 
     func applicationDidFinishLaunching(_ aNotification: Notification) {
         NSApp.activate(ignoringOtherApps: true)
 
-        // Boot state check: If the target bundle path does not exist, a fresh OS installation is initiated.
-        // Otherwise, boot directly from the primary virtual disk inside the bundle.
-        if !FileManager.default.fileExists(atPath: vmBundlePath) {
-            needsInstall = true
-            createVMBundle()
-            createMainDiskImage()
-
-            // Open panel requesting the user to select the Linux installation ISO image
-            let openPanel = NSOpenPanel()
-            openPanel.title = "Select Linux Installation ISO"
-            openPanel.canChooseFiles = true
-            openPanel.allowsMultipleSelection = false
-            openPanel.canChooseDirectories = false
-            openPanel.canCreateDirectories = false
-
-            openPanel.begin { (result) -> Void in
-                if result == .OK {
-                    self.installerISOPath = openPanel.url!
-                    self.configureAndStartVirtualMachine()
-                } else {
-                    fatalError("ISO installation file was not selected.")
-                }
-            }
-        } else {
-            needsInstall = false
-            configureAndStartVirtualMachine()
+        switch vmBundle.state {
+        case .missing:
+            promptForInstallerISO()
+        case .complete:
+            configureAndStartVirtualMachine(needsInstall: false, installerISOURL: nil)
+        case let .incomplete(missingFiles):
+            handleIncompleteBundle(missingFiles: missingFiles)
         }
     }
 
@@ -379,37 +515,72 @@ class AppDelegate: NSObject, NSApplicationDelegate, VZVirtualMachineDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        // If the virtual machine is running, initiate a graceful ACPI shutdown.
-        if virtualMachine != nil && virtualMachine.state == .running {
-            if virtualMachine.canRequestStop {
-                do {
-                    try virtualMachine.requestStop()
-                    print("Sent graceful shutdown request to the guest OS.")
-                    // Postpone termination until the guest OS completes its shutdown sequence.
-                    // The delegate method guestDidStop(_:) will handle the final exit.
-                    return .terminateLater
-                } catch {
-                    print("Failed to request graceful stop: \(error.localizedDescription)")
-                }
+        if isTerminating {
+            return .terminateLater
+        }
+
+        guard let vm = virtualMachine, vm.state == .running || vm.state == .starting else {
+            return .terminateNow
+        }
+
+        if vm.canRequestStop {
+            do {
+                isTerminating = true
+                try vm.requestStop()
+                logger.info("Sent graceful ACPI shutdown request to guest OS.")
+                scheduleShutdownTimeout()
+                return .terminateLater
+            } catch {
+                logger.error("Failed to request graceful stop: \(error.localizedDescription, privacy: .public)")
+                isTerminating = false
             }
         }
+
+        if vm.canStop {
+            isTerminating = true
+            forceStopAndTerminate()
+            return .terminateLater
+        }
+
         return .terminateNow
     }
 
-    // MARK: - VZVirtualMachineDelegate Methods
+    // MARK: - VZVirtualMachineDelegate
 
     func virtualMachine(_ virtualMachine: VZVirtualMachine, didStopWithError error: Error) {
-        print("Virtual machine encountered runtime crash/error: \(error.localizedDescription)")
-        exit(-1)
+        logger.error("Virtual machine encountered runtime error: \(error.localizedDescription, privacy: .public)")
+        cancelShutdownTimeout()
+        dismissAttachedSheetIfNeeded()
+
+        presentErrorAlert(
+            title: "Virtual Machine Stopped Unexpectedly",
+            message: error.localizedDescription
+        )
+
+        if isTerminating {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
     func guestDidStop(_ virtualMachine: VZVirtualMachine) {
-        print("Guest OS gracefully shut down the virtual machine.")
-        NSApp.reply(toApplicationShouldTerminate: true)
-        exit(0)
+        logger.info("Guest OS gracefully shut down the virtual machine.")
+        cancelShutdownTimeout()
+        dismissAttachedSheetIfNeeded()
+
+        if isTerminating {
+            NSApp.reply(toApplicationShouldTerminate: true)
+        } else {
+            NSApp.terminate(nil)
+        }
     }
 
-    func virtualMachine(_ virtualMachine: VZVirtualMachine, networkDevice: VZNetworkDevice, attachmentWasDisconnectedWithError error: Error) {
-        print("Network attachment disconnected with error: \(error.localizedDescription)")
+    func virtualMachine(
+        _ virtualMachine: VZVirtualMachine,
+        networkDevice: VZNetworkDevice,
+        attachmentWasDisconnectedWithError error: Error
+    ) {
+        logger.warning("Network attachment disconnected: \(error.localizedDescription, privacy: .public)")
     }
 }
