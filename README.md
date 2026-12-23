@@ -1,8 +1,8 @@
 # Appleseed Linux
 
-A native, lightweight, paravirtualized macOS application for running high-performance GUI Linux virtual machines on Apple Silicon Macs using **Apple's native Virtualization** framework (VZVirtualMachine).
+A native, lightweight, paravirtualized macOS application for running high-performance GUI Linux virtual machines on Apple Silicon Macs using **Apple's Virtualization framework** (`Virtualization.framework`).
 
-Highly optimized for peak stability, scheduling efficiency, and a robust, crash-free launch experience.
+Built for stability, clean macOS integration, and zero-dependency local builds with `Sign to Run Locally`.
 
 ---
 
@@ -15,13 +15,18 @@ Highly optimized for peak stability, scheduling efficiency, and a robust, crash-
 
 ## Features
 
-*   **Ultra-Stable & Highly Compatible**: Reverts hardware, disk, and graphics configurations to Apple's highly optimized, standard paravirtualized defaults. This prevents APFS write-back latency issues and driver indexing hangs.
-*   **Intelligent Programmatic Display Fallback**: Features a dynamic view lookup. If the view outlet is not connected in the storyboard, the app dynamically locates the main window and injects the `VZVirtualMachineView` into the window's view hierarchy at launch. This prevents common storyboard/nib launch crashes.
-*   **Hardware-Backed Entropy Device**: Configures a native paravirtualized `VZVirtioEntropyDeviceConfiguration` to feed macOS host-level entropy directly into the guest OS's `/dev/random` pool. This completely eliminates entropy starvation (a common issue in headless or GUI VMs), ensuring that cryptography-dependent services, system daemons, and apps launch instantly without the typical ~1-minute delay.
-*   **Optimal CPU Scheduling**: Allocates `totalHostCores - 1` to the guest, maximizing single-VM scheduling efficiency on Apple Silicon chips without causing context-switching storms on the macOS host.
-*   **Resource-Friendly Graphics**: Uses the lightweight **`1280 x 720`** scanout resolution. Because Linux guest GUI environments (like GNOME/GTK4) run on software rendering (`llvmpipe` on CPU) when no GPU is present, this lightweight layout prevents CPU bottlenecks and ensures System Settings and applications load instantly.
-*   **Graceful ACPI Shutdown**: Hooks into the macOS application termination lifecycle (`applicationShouldTerminate`). When you close the window or quit the app (e.g., via Cmd+Q), the app automatically sends an ACPI power button signal to the guest, allowing the Linux OS to safely unmount all drives and shut down cleanly before the macOS process terminates. This completely protects the guest filesystem from corruption.
-*   **Tidy Filesystem Footprint**: Keeps your Mac's home directory pristine by organizing all VM resources (disks, state, variable stores, and NVRAM) inside a clean, unified directory: `~/Virtual Machines/GUI Linux VM.bundle/`.
+* **P-Core CPU Allocation & Dynamic RAM Defaults**: Automatically allocates your Mac's physical performance cores (`hw.perflevel0.physicalcpu`) and selects a balanced default RAM size based on host memory (4–8 GiB, leaving headroom for macOS) — both customizable in **Settings (`Cmd + ,`)**.
+* **Virtio Memory Ballooning**: Attaches `VZVirtioTraditionalMemoryBalloonDeviceConfiguration` so the Linux guest dynamically returns unused memory pages back to macOS.
+* **Hardware-Backed Entropy Device**: Configures `VZVirtioEntropyDeviceConfiguration` to feed macOS host entropy directly into the guest's `/dev/random` pool, preventing entropy starvation and ~1-minute app launch delays.
+* **Auto-Scaling Display & Window Persistence**: Starts at a resource-friendly `1280 × 720` scanout with `automaticallyReconfiguresDisplay = true` so the Linux desktop adapts automatically as you resize the window, while remembering your window frame across launches.
+* **Unified Bidirectional Audio**: Combines microphone input and speaker output into a single `VZVirtioSoundDeviceConfiguration` for clean PipeWire/PulseAudio detection (with `NSMicrophoneUsageDescription` configured).
+* **Shared Clipboard (Spice Agent)**: Enables `VZSpiceAgentPortAttachment` with `sharesClipboard = true` for seamless host-guest copy/paste (install `spice-vdagent` inside the Linux guest).
+* **VirtioFS Shared Folder**: Automatically exposes `~/Virtual Machines/Linux/Shared` (or any folder chosen in Settings) under mount tag `share`.
+* **Rosetta for Linux (Apple Silicon)**: Automatically attaches `VZLinuxRosettaDirectoryShare` under mount tag `rosetta` when Rosetta is installed (with one-click Rosetta installation right inside Settings).
+* **Native VM Menu & Settings (`Cmd + ,`)**: Includes a dedicated **Machine** menu for Pause/Resume, Graceful Shutdown, Force Stop, Capture System Keys (`Cmd + Option + K`), Reveal VM Bundle / Shared Folder in Finder, and Reset & Reinstall.
+* **Graceful ACPI Shutdown with Timeout Protection**: Quitting the app sends an ACPI shutdown signal so Linux unmounts its filesystem cleanly. If the guest stops responding, a 15-second timeout sheet offers **Force Stop**, **Keep Waiting**, or **Cancel Quit**.
+* **Safe Setup & Bundle Validation**: Prompts for an `.iso` before creating disk images, validates `Disk.img`, `NVRAM`, and `MachineIdentifier` on every launch, and offers clean recovery instead of crashing on incomplete bundles.
+* **Tidy Filesystem Footprint**: Stores all VM artifacts in `~/Virtual Machines/Linux/GUI Linux VM.bundle/` and shared files in `~/Virtual Machines/Linux/Shared/`.
 
 ---
 
@@ -30,80 +35,105 @@ Highly optimized for peak stability, scheduling efficiency, and a robust, crash-
 ```mermaid
 graph TD
     subgraph macOS Host [macOS Host System]
-        AppDelegate[AppDelegate.swift] -->|Configures & Validates| VZConfig[VZVirtualMachineConfiguration]
-        VZConfig -->|Instantiates| VZVM[VZVirtualMachine]
-        VZVM -->|Exposes Graphic Output| VMView[VZVirtualMachineView]
-        
-        subgraph Hardware [paravirtualized Devices]
-            DiskStorage[(Disk.img)] -->|Apple Optimized I/O| BlockDev[VZVirtioBlockDeviceConfiguration]
-            HostRNG[macOS RNG Engine] -->|Exposes Host Entropy| EntropyDev[VZVirtioEntropyDeviceConfiguration]
+        AppDelegate[AppDelegate.swift] -->|Lifecycle & Menus| VZVM[VZVirtualMachine]
+        Settings[VMSettings & SettingsWindow] -->|Hardware & Shares| Builder[VMConfigurationBuilder]
+        Bundle[VMBundle] -->|Disk, NVRAM, MachineID| Builder
+        Builder -->|Validated VZVirtualMachineConfiguration| VZVM
+        VZVM -->|Display & System Keys| VC[ViewController / VZVirtualMachineView]
+
+        subgraph Hardware [Paravirtualized Virtio Devices]
+            BlockDev[Virtio Block + Optional USB ISO]
+            BalloonDev[Virtio Memory Balloon]
+            EntropyDev[Virtio Entropy RNG]
+            AudioDev[Unified Virtio Audio]
+            SpiceDev[Spice Agent Clipboard]
+            FSDev[VirtioFS Share & Rosetta]
         end
-        
+
         VZVM --- BlockDev
+        VZVM --- BalloonDev
         VZVM --- EntropyDev
+        VZVM --- AudioDev
+        VZVM --- SpiceDev
+        VZVM --- FSDev
     end
-    
+
     subgraph Linux Guest [Linux Guest VM]
-        Kernel[Linux Kernel arm64] -->|Reads/Writes| VirtioBlock[Virtio Block Driver]
-        Kernel -->|Feeds Kernel Pool| VirtioRNG[Virtio Entropy Driver]
-        VirtioBlock -->|Exposes Drive| UserSpace[Linux User Space]
-        VirtioRNG -->|Populates /dev/random| UserSpace
+        Kernel[Linux Kernel arm64]
+        BlockDev === Kernel
+        BalloonDev === Kernel
+        EntropyDev === Kernel
+        AudioDev === Kernel
+        SpiceDev === Kernel
+        FSDev === Kernel
     end
-    
-    BlockDev === VirtioBlock
-    EntropyDev === VirtioRNG
 ```
 
 ### Components
 
-*   **`AppDelegate.swift`**: The central controller orchestrating VM lifecycle, hardware configuration, and the dynamic window view mapping fallback.
-*   **`Linux.entitlements`**: Standard macOS security entitlements enabling hypervisor and virtualization capabilities at runtime.
-*   **`Main.storyboard`**: Native Cocoa window interface displaying the VM.
-*   **`ViewController.swift`**: View controller backing the Cocoa interface.
+* **`AppDelegate.swift`**: Orchestrates VM startup, bundle recovery, `Machine` menu actions, and graceful shutdown with timeout handling.
+* **`ViewController.swift`**: Hosts `VZVirtualMachineView`, manages window sizing/autosave, live `capturesSystemKeys`, and status subtitles.
+* **`VMBundle.swift`**: Manages bundle paths, completeness validation, sparse disk creation, and typed errors.
+* **`VMSettings.swift`**: Persisted `UserDefaults` configuration and host-aware CPU/RAM recommendations.
+* **`VMConfigurationBuilder.swift`**: Assembles and validates `VZVirtualMachineConfiguration` across all paravirtualized devices.
+* **`SettingsWindowController.swift`**: Native macOS Settings window (`Cmd + ,`).
+* **`Main.storyboard`**: Application window (`1280 × 720`, min `800 × 600`) and VM-focused menu bar.
+* **`Linux.entitlements`**: macOS hypervisor entitlement (`com.apple.security.virtualization`).
 
 ---
 
 ## Quick Start
 
 ### Prerequisites
-*   An Apple Silicon Mac (M1, M2, M3, M4, etc.)
-*   macOS 14.0 or newer
-*   Xcode 15 or newer
-*   An ARM64 Linux installer ISO image (e.g., `ubuntu-26.04-desktop-arm64.iso`)
+* An Apple Silicon Mac (M1, M2, M3, M4, etc.)
+* macOS 14.0 or newer
+* Xcode 15 or newer
+* An ARM64 Linux installer ISO image (e.g., `ubuntu-26.04-desktop-arm64.iso`)
 
 ### Step 1: Open the Project
-Double-click `Linux.xcodeproj` to open the project in Xcode.
+Double-click `Linux.xcodeproj` to open the project in Xcode. No Apple Developer Team setup is required — the project builds out of the box with **Sign to Run Locally**.
 
 ### Step 2: Build and Run
-1. Press **`Cmd + R`** (or click the **Play** button in the top-left of Xcode) to build and run the application.
-2. If this is a fresh setup, the app will automatically prompt you to select an installer ISO. Select your `ubuntu-26.04-desktop-arm64.iso`.
-3. Complete the standard Linux installation inside the window.
+1. Press **`Cmd + R`** to build and launch the app.
+2. On first launch, choose your ARM64 Linux `.iso` installer image.
+3. Complete the Linux installation inside the VM window.
 
-### Step 3: Run the VM
-Once installation is complete, the guest OS will shut down or reboot, cleanly exiting the macOS app. Upon next launch, the application detects the existing virtual disk bundle and boots **directly into your installed Linux system** without requesting the ISO!
+### Step 3: Everyday Use
+Once installation finishes and the guest shuts down, launch the app again to boot **directly from your virtual disk** without needing the ISO.
+
+---
+
+## Linux Guest Tips
+
+### Clipboard Sharing & Dynamic Resolution
+Install the Spice guest agent inside your Linux VM (Debian/Ubuntu):
+```bash
+sudo apt update && sudo apt install -y spice-vdagent
+```
+
+### Mounting the Shared Folder (VirtioFS)
+```bash
+sudo mkdir -p /mnt/share
+sudo mount -t virtiofs share /mnt/share
+```
+
+### Mounting Rosetta for Linux (x86_64 binaries on Apple Silicon)
+```bash
+sudo mkdir -p /mnt/rosetta
+sudo mount -t virtiofs rosetta /mnt/rosetta
+```
 
 ---
 
 ## Resetting the VM
-To perform a complete reset and start a fresh installation:
-1. Delete the directory: `~/Virtual Machines/GUI Linux VM.bundle/`
-2. Run the Xcode project again. The app will detect the missing bundle and prompt you for the installer ISO to begin a fresh setup.
+You can reset the VM directly from the menu bar via **Machine → Reset & Reinstall Linux…**, or manually delete:
+```text
+~/Virtual Machines/Linux/GUI Linux VM.bundle/
+```
+*(Your Shared Folder at `~/Virtual Machines/Linux/Shared/` is preserved.)*
 
 ---
 
-## Contributing & Development
+## Contributing
 
-Contributions are welcome! Whether you want to fix a bug, add a feature, or improve the documentation, feel free to open an Issue or submit a Pull Request.
-
-### Commit Message Guidelines
-This project strictly enforces **Conventional Commits**. Please ensure your commit messages follow this format:
-* `feat(scope): ...` for new features (e.g., `feat(audio): implement background playback`)
-* `fix(scope): ...` for bug fixes (e.g., `fix(gui): resolve window resizing layout crash`)
-* `perf(scope): ...` for performance improvements (e.g., `perf(entropy): resolve application startup latency`)
-* `docs: ...` for documentation changes
-* `refactor(scope): ...` for code changes that neither fix a bug nor add a feature
-
-### Development Setup
-1. Fork the repository on GitHub.
-2. Clone your fork locally: `git clone https://github.com/benginsternas/appleseed-linux-mac-vm.git`
-3. Open `Linux.xcodeproj` in Xcode 15+ and ensure your active scheme is set to **Linux**.
+Contributions are welcome! Please read our [**Contributing Guidelines**](CONTRIBUTING.md) before opening an Issue or Pull Request.
