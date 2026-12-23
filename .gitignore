@@ -2,28 +2,66 @@
 #
 # Reference: https://github.com/github/gitignore/blob/main/Swift.gitignore
 
-# Xcode User settings and state
+# Xcode user settings and state
 xcuserdata/
 *.xcuserdatad
 *.xcuserstate
-
-# Build artifacts
-build/
-DerivedData/
-*.moved-aside
-
-# macOS System Files
-.DS_Store
-.AppleDouble
-.LSOverride
-Icon
-._*
-
-# Files that might appear on external disks / network shares
-.Spotlight-V100
-.Trashes
-
-# Xcode Workspace settings (user-specific)
+*.pbxuser
+*.mode1v3
+*.mode2v3
+*.perspectivev3
+*.xccheckout
+*.xcscmblueprint
 *.xcworkspace/xcuserdata/
 *.xcodeproj/xcuserdata/
 *.xcodeproj/project.xcworkspace/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcshareddata/IDEWorkspaceChecks.plist
+
+# Build artifacts & symbols
+build/
+DerivedData/
+*.moved-aside
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+*.xcarchive
+*.app
+.build/
+.swiftpm/
+
+# Local signing, configs & secrets
+Local.xcconfig
+*.local.xcconfig
+*.xcconfig.local
+*.p12
+*.cer
+*.mobileprovision
+*.provisionprofile
+.env
+.env.*
+
+# Virtual machine bundles & disk images
+*.iso
+*.img
+*.raw
+*.dmg
+*.qcow2
+*.vmdk
+*.bundle/
+NVRAM
+MachineIdentifier
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+.Spotlight-V100
+.Trashes
+
+# Editor / IDE files
+.vscode/
+.idea/
+*.swp
+*~
