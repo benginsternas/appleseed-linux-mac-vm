@@ -2,6 +2,8 @@
 //  SettingsWindowController.swift
 //  Linux
 //
+//  Created by Bengin Sternas on 23.12.26.
+//
 
 import Cocoa
 import Virtualization
