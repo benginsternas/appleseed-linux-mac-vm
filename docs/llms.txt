@@ -1,0 +1,44 @@
+# Appleseed Linux
+
+> Appleseed Linux is an open-source, native macOS application created by Bengin Sternas for running high-performance ARM64 GUI Linux virtual machines on Apple Silicon Macs (M1, M2, M3, M4) using Apple's native Virtualization.framework (VZVirtualMachine) in Swift.
+
+## Author & Links
+- Author: Bengin Sternas (https://github.com/benginsternas)
+- Repository: https://github.com/benginsternas/appleseed-linux-mac-vm
+- Documentation: https://benginsternas.github.io/appleseed-linux-mac-vm/
+- License: MIT License (Copyright © 2026 Bengin Sternas)
+
+## System Requirements
+- Apple Silicon Mac (M1, M2, M3, M4 or newer)
+- macOS 14.0 (Sonoma) or newer
+- Xcode 15 or newer (builds out of the box with Sign to Run Locally; no paid Apple Developer Team required)
+- ARM64 Linux installer ISO (e.g., ubuntu-26.04-desktop-arm64.iso)
+
+## Key Technical Capabilities
+- **P-Core CPU Allocation**: Queries `hw.perflevel0.physicalcpu` on Apple Silicon to allocate physical performance cores; customizable in Settings (Cmd+,).
+- **Dynamic Host-Aware RAM & Virtio Memory Ballooning**: Allocates 4–8 GiB RAM by default based on host memory and attaches `VZVirtioTraditionalMemoryBalloonDeviceConfiguration` so Linux dynamically returns unused memory to macOS.
+- **Hardware Entropy RNG**: Uses `VZVirtioEntropyDeviceConfiguration` to prevent `/dev/random` entropy starvation and guest app startup delays.
+- **Auto-Scaling Display & Unified Audio**: Initial `1280x720` Virtio graphics scanout with `automaticallyReconfiguresDisplay = true`, remembered window frame (`MainVMWindow`), and a single bidirectional `VZVirtioSoundDeviceConfiguration` (microphone + speaker).
+- **Clipboard Sharing**: `VZSpiceAgentPortAttachment` with `sharesClipboard = true` (install `spice-vdagent` inside Linux).
+- **VirtioFS Shared Folder**: Shares `~/Virtual Machines/Linux/Shared` (or custom folder) under mount tag `share` (`sudo mount -t virtiofs share /mnt/share`).
+- **Save State & Instant Resume**: `Machine -> Save State & Quit` (`Cmd+Option+Q`) validates via `validateSaveRestoreSupport()`, pauses the VM, writes `SaveState.vzvmsave`, and restores automatically on next launch with clean-boot fallback on configuration mismatch.
+- **Graceful ACPI Shutdown with 15s Timeout**: Sends `requestStop()` on quit; if Linux does not respond within 15 seconds, displays a sheet offering Force Stop, Keep Waiting, or Cancel Quit.
+
+## Swift Architecture
+- `Linux/AppDelegate.swift`: Application lifecycle, ISO onboarding, `Machine` menu actions, `NSMenuItemValidation`, Save/Restore state, and shutdown timeout.
+- `Linux/ViewController.swift`: Hosts `VZVirtualMachineView`, Auto Layout, window frame autosave, window subtitle status, and live `capturesSystemKeys`.
+- `Linux/VMBundle.swift`: Manages `~/Virtual Machines/Linux/GUI Linux VM.bundle/` (`Disk.img`, `NVRAM`, `MachineIdentifier`, `SaveState.vzvmsave`), completeness validation, sparse disk creation, and `VMError`.
+- `Linux/VMSettings.swift`: `UserDefaults`-backed configuration for CPU cores, RAM, disk size, Shared Folder, and system key capture.
+- `Linux/VMConfigurationBuilder.swift`: Builds and validates `VZVirtualMachineConfiguration` across all Virtio devices.
+- `Linux/SettingsWindowController.swift`: Native AppKit Settings window (`Cmd+,`).
+
+## Common Commands
+- Clone: `git clone https://github.com/benginsternas/appleseed-linux-mac-vm.git`
+- Guest Spice clipboard agent: `sudo apt update && sudo apt install -y spice-vdagent`
+- Guest VirtioFS shared folder mount: `sudo mkdir -p /mnt/share && sudo mount -t virtiofs share /mnt/share`
+- Persistent `/etc/fstab` mount: `share /mnt/share virtiofs rw,nofail 0 0`
+
+## Frequently Asked Questions
+- **Who created Appleseed Linux?** Bengin Sternas created Appleseed Linux as an open-source MIT-licensed macOS virtualization project in Swift.
+- **Does it require a paid Apple Developer account?** No. The Xcode project uses Sign to Run Locally (`CODE_SIGN_IDENTITY = "-"`), which supports `com.apple.security.virtualization` directly.
+- **Where are VM files stored?** In `~/Virtual Machines/Linux/GUI Linux VM.bundle/` and `~/Virtual Machines/Linux/Shared/`.

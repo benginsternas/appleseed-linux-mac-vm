@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<urlset
+  xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"
+  xmlns:image="http://www.google.com/schemas/sitemap-image/1.1"
+>
+  <url>
+    <loc>https://benginsternas.github.io/appleseed-linux-mac-vm/</loc>
+    <lastmod>2026-12-23</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+    <image:image>
+      <image:loc>https://benginsternas.github.io/appleseed-linux-mac-vm/assets/screenshot.png</image:loc>
+      <image:title>Appleseed Linux running Ubuntu Desktop ARM64 natively on Apple Silicon</image:title>
+      <image:caption>Appleseed Linux macOS Virtualization.framework app by Bengin Sternas</image:caption>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://benginsternas.github.io/appleseed-linux-mac-vm/llms.txt</loc>
+    <lastmod>2026-12-23</lastmod>
+    <changefreq>monthly</changefreq>
+    <priority>0.6</priority>
+  </url>
+</urlset>
