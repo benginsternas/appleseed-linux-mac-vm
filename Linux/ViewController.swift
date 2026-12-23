@@ -14,11 +14,13 @@ class ViewController: NSViewController {
     private static let minimumWindowSize = NSSize(width: 800, height: 600)
 
     private var didConfigureWindow = false
+    private var pendingSubtitle: String?
 
     private(set) lazy var virtualMachineView: VZVirtualMachineView = {
         let vmView = VZVirtualMachineView()
         vmView.translatesAutoresizingMaskIntoConstraints = false
         vmView.automaticallyReconfiguresDisplay = true
+        vmView.capturesSystemKeys = VMSettings.shared.capturesSystemKeys
         return vmView
     }()
 
@@ -37,13 +39,28 @@ class ViewController: NSViewController {
     override func viewDidAppear() {
         super.viewDidAppear()
 
-        guard !didConfigureWindow, let window = view.window else { return }
-        didConfigureWindow = true
-        window.minSize = Self.minimumWindowSize
-        window.setFrameAutosaveName(Self.windowAutosaveName)
+        guard let window = view.window else { return }
+        if !didConfigureWindow {
+            didConfigureWindow = true
+            window.minSize = Self.minimumWindowSize
+            window.setFrameAutosaveName(Self.windowAutosaveName)
+        }
+        if let pendingSubtitle {
+            window.subtitle = pendingSubtitle
+        }
     }
 
     func attach(virtualMachine: VZVirtualMachine) {
         virtualMachineView.virtualMachine = virtualMachine
+    }
+
+    func setCapturesSystemKeys(_ enabled: Bool) {
+        VMSettings.shared.capturesSystemKeys = enabled
+        virtualMachineView.capturesSystemKeys = enabled
+    }
+
+    func updateWindowSubtitle(_ subtitle: String) {
+        pendingSubtitle = subtitle
+        view.window?.subtitle = subtitle
     }
 }
