@@ -6,7 +6,7 @@
 import Cocoa
 import Virtualization
 
-/// Native macOS preferences window for configuring VM hardware, directory sharing, Rosetta, and input behavior.
+/// Native macOS preferences window for configuring VM hardware, directory sharing, and input behavior.
 final class SettingsWindowController: NSWindowController {
 
     private let settings: VMSettings
@@ -25,10 +25,6 @@ final class SettingsWindowController: NSWindowController {
     private var chooseSharedFolderButton: NSButton!
     private var revealSharedFolderButton: NSButton!
 
-    private var rosettaCheckbox: NSButton?
-    private var rosettaStatusLabel: NSTextField?
-    private var installRosettaButton: NSButton?
-
     private var captureSystemKeysCheckbox: NSButton!
 
     private static let diskSizeChoicesGiB = [32, 64, 128, 256]
@@ -41,7 +37,7 @@ final class SettingsWindowController: NSWindowController {
         self.onCaptureSystemKeysChanged = onCaptureSystemKeysChanged
 
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 520, height: 390),
+            contentRect: NSRect(x: 0, y: 0, width: 520, height: 340),
             styleMask: [.titled, .closable],
             backing: .buffered,
             defer: false
@@ -154,35 +150,13 @@ final class SettingsWindowController: NSWindowController {
         inputStack.alignment = .leading
         inputStack.spacing = 4
 
-        var gridRows: [[NSView]] = [
+        let gridRows: [[NSView]] = [
             [makeRowTitle("CPU Cores:"), cpuControlRow],
             [makeRowTitle("Memory:"), memoryControlRow],
             [makeRowTitle("Disk Size:"), diskControlRow],
             [makeRowTitle("Shared Folder:"), sharedFolderStack],
+            [makeRowTitle("Keyboard:"), inputStack],
         ]
-
-        // Rosetta for Linux row (Apple Silicon only)
-        #if arch(arm64)
-        let rCheckbox = NSButton(
-            checkboxWithTitle: "Enable Rosetta for Linux (mount tag: rosetta)",
-            target: self,
-            action: #selector(rosettaToggled(_:))
-        )
-        let rStatus = makeSecondaryLabel("")
-        let rInstall = NSButton(title: "Install Rosetta…", target: self, action: #selector(installRosetta(_:)))
-        rosettaCheckbox = rCheckbox
-        rosettaStatusLabel = rStatus
-        installRosettaButton = rInstall
-
-        let rosettaStatusRow = makeHorizontalRow([rStatus, rInstall])
-        let rosettaStack = NSStackView(views: [rCheckbox, rosettaStatusRow])
-        rosettaStack.orientation = .vertical
-        rosettaStack.alignment = .leading
-        rosettaStack.spacing = 6
-        gridRows.append([makeRowTitle("Rosetta:"), rosettaStack])
-        #endif
-
-        gridRows.append([makeRowTitle("Keyboard:"), inputStack])
 
         let grid = NSGridView(views: gridRows)
         grid.rowSpacing = 14
@@ -191,7 +165,7 @@ final class SettingsWindowController: NSWindowController {
         grid.column(at: 1).xPlacement = .leading
         grid.translatesAutoresizingMaskIntoConstraints = false
 
-        let footnote = makeSecondaryLabel("Hardware, Shared Folder, and Rosetta changes take effect on the next VM launch.")
+        let footnote = makeSecondaryLabel("Hardware and Shared Folder changes take effect on the next VM launch.")
         footnote.lineBreakMode = .byWordWrapping
         footnote.maximumNumberOfLines = 2
 
@@ -266,34 +240,6 @@ final class SettingsWindowController: NSWindowController {
         revealSharedFolderButton.isEnabled = settings.sharedFolderEnabled
 
         captureSystemKeysCheckbox.state = settings.capturesSystemKeys ? .on : .off
-
-        refreshRosettaStatus()
-    }
-
-    private func refreshRosettaStatus() {
-        #if arch(arm64)
-        rosettaCheckbox?.state = settings.rosettaEnabled ? .on : .off
-
-        switch VZLinuxRosettaDirectoryShare.availability {
-        case .installed:
-            rosettaCheckbox?.isEnabled = true
-            rosettaStatusLabel?.stringValue = "Status: Installed"
-            installRosettaButton?.isHidden = true
-        case .notInstalled:
-            rosettaCheckbox?.isEnabled = true
-            rosettaStatusLabel?.stringValue = "Status: Not installed on this Mac"
-            installRosettaButton?.isHidden = false
-            installRosettaButton?.isEnabled = true
-        case .notSupported:
-            rosettaCheckbox?.isEnabled = false
-            rosettaStatusLabel?.stringValue = "Status: Not supported on this Mac"
-            installRosettaButton?.isHidden = true
-        @unknown default:
-            rosettaCheckbox?.isEnabled = false
-            rosettaStatusLabel?.stringValue = "Status: Unavailable"
-            installRosettaButton?.isHidden = true
-        }
-        #endif
     }
 
     // MARK: - Actions
@@ -345,32 +291,6 @@ final class SettingsWindowController: NSWindowController {
         let enabled = (sender.state == .on)
         settings.capturesSystemKeys = enabled
         onCaptureSystemKeysChanged(enabled)
-    }
-
-    @objc private func rosettaToggled(_ sender: NSButton) {
-        settings.rosettaEnabled = (sender.state == .on)
-        refreshRosettaStatus()
-    }
-
-    @objc private func installRosetta(_ sender: NSButton) {
-        #if arch(arm64)
-        installRosettaButton?.isEnabled = false
-        rosettaStatusLabel?.stringValue = "Installing Rosetta…"
-
-        Task {
-            do {
-                try await VZLinuxRosettaDirectoryShare.installRosetta()
-            } catch {
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = "Rosetta Installation Failed"
-                alert.informativeText = error.localizedDescription
-                alert.addButton(withTitle: "OK")
-                alert.runModal()
-            }
-            refreshRosettaStatus()
-        }
-        #endif
     }
 
     @objc private func resetDefaults(_ sender: NSButton) {

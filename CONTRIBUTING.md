@@ -32,7 +32,7 @@ The `Linux/` folder is managed as a filesystem-synchronized Xcode group (`PBXFil
 * `Linux/ViewController.swift` – Hosts `VZVirtualMachineView`, manages Auto Layout, `capturesSystemKeys`, and window frame/subtitle persistence.
 * `Linux/VMBundle.swift` – Manages bundle paths (`~/Virtual Machines/Linux/GUI Linux VM.bundle/`), completeness checks, sparse disk allocation, and `VMError`.
 * `Linux/VMSettings.swift` – Persisted `UserDefaults` preferences and dynamic host-aware CPU/RAM recommendations.
-* `Linux/VMConfigurationBuilder.swift` – Builds and validates `VZVirtualMachineConfiguration` (block storage, Virtio memory ballooning, entropy, unified audio, Spice clipboard, VirtioFS shared folder, and Rosetta for Linux).
+* `Linux/VMConfigurationBuilder.swift` – Builds and validates `VZVirtualMachineConfiguration` (block storage, Virtio memory ballooning, entropy, unified audio, Spice clipboard, and VirtioFS shared folder).
 * `Linux/SettingsWindowController.swift` – Native macOS Settings window (`Cmd + ,`).
 * `Linux/Base.lproj/Main.storyboard` – Main application window and cleaned-up VM menu bar.
 * `Linux/Linux.entitlements` – Virtualization entitlement (`com.apple.security.virtualization`).

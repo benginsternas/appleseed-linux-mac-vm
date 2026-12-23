@@ -19,7 +19,6 @@ final class VMSettings {
         static let capturesSystemKeys = "vm.capturesSystemKeys"
         static let sharedFolderEnabled = "vm.sharedFolderEnabled"
         static let sharedFolderPath = "vm.sharedFolderPath"
-        static let rosettaEnabled = "vm.rosettaEnabled"
     }
 
     static let bytesPerGiB: UInt64 = 1024 * 1024 * 1024
@@ -167,19 +166,6 @@ final class VMSettings {
         }
     }
 
-    /// Whether Rosetta for Linux (`mount -t virtiofs rosetta /mnt/rosetta`) is attached when installed on Apple Silicon.
-    var rosettaEnabled: Bool {
-        get {
-            if defaults.object(forKey: Key.rosettaEnabled) == nil {
-                return true
-            }
-            return defaults.bool(forKey: Key.rosettaEnabled)
-        }
-        set {
-            defaults.set(newValue, forKey: Key.rosettaEnabled)
-        }
-    }
-
     var hardwareSummary: String {
         "\(cpuCount) Cores · \(memorySizeGiB) GB RAM"
     }
@@ -191,6 +177,5 @@ final class VMSettings {
         defaults.removeObject(forKey: Key.capturesSystemKeys)
         defaults.removeObject(forKey: Key.sharedFolderEnabled)
         defaults.removeObject(forKey: Key.sharedFolderPath)
-        defaults.removeObject(forKey: Key.rosettaEnabled)
     }
 }

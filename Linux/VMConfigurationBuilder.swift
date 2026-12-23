@@ -11,7 +11,6 @@ import Virtualization
 struct VMConfigurationBuilder {
 
     static let sharedFolderMountTag = "share"
-    static let rosettaMountTag = "rosetta"
 
     private let bundle: VMBundle
     private let settings: VMSettings
@@ -158,20 +157,13 @@ struct VMConfigurationBuilder {
         return consoleDevice
     }
 
-    // MARK: - Directory Sharing (VirtioFS & Rosetta for Linux)
+    // MARK: - Directory Sharing (VirtioFS)
 
     private func createDirectorySharingDevices() -> [VZDirectorySharingDeviceConfiguration] {
-        var devices: [VZDirectorySharingDeviceConfiguration] = []
-
-        if settings.sharedFolderEnabled, let sharedFolderDevice = createSharedFolderDevice() {
-            devices.append(sharedFolderDevice)
+        guard settings.sharedFolderEnabled, let sharedFolderDevice = createSharedFolderDevice() else {
+            return []
         }
-
-        if settings.rosettaEnabled, let rosettaDevice = createRosettaDeviceIfAvailable() {
-            devices.append(rosettaDevice)
-        }
-
-        return devices
+        return [sharedFolderDevice]
     }
 
     private func createSharedFolderDevice() -> VZVirtioFileSystemDeviceConfiguration? {
@@ -191,34 +183,5 @@ struct VMConfigurationBuilder {
             logger.warning("Skipping VirtioFS shared folder at \(sharedURL.path, privacy: .public): \(error.localizedDescription, privacy: .public)")
             return nil
         }
-    }
-
-    private func createRosettaDeviceIfAvailable() -> VZVirtioFileSystemDeviceConfiguration? {
-        #if arch(arm64)
-        let availability = VZLinuxRosettaDirectoryShare.availability
-        switch availability {
-        case .installed:
-            do {
-                try VZVirtioFileSystemDeviceConfiguration.validateTag(Self.rosettaMountTag)
-                let rosettaShare = try VZLinuxRosettaDirectoryShare()
-                let rosettaDevice = VZVirtioFileSystemDeviceConfiguration(tag: Self.rosettaMountTag)
-                rosettaDevice.share = rosettaShare
-                logger.info("Attached Rosetta for Linux VirtioFS share '\(Self.rosettaMountTag, privacy: .public)'.")
-                return rosettaDevice
-            } catch {
-                logger.warning("Failed to attach Rosetta for Linux share: \(error.localizedDescription, privacy: .public)")
-                return nil
-            }
-        case .notInstalled:
-            logger.info("Rosetta for Linux is supported but not installed on this Mac; skipping Rosetta share.")
-            return nil
-        case .notSupported:
-            return nil
-        @unknown default:
-            return nil
-        }
-        #else
-        return nil
-        #endif
     }
 }

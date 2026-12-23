@@ -22,7 +22,6 @@ Built for stability, clean macOS integration, and zero-dependency local builds w
 * **Unified Bidirectional Audio**: Combines microphone input and speaker output into a single `VZVirtioSoundDeviceConfiguration` for clean PipeWire/PulseAudio detection (with `NSMicrophoneUsageDescription` configured).
 * **Shared Clipboard (Spice Agent)**: Enables `VZSpiceAgentPortAttachment` with `sharesClipboard = true` for seamless host-guest copy/paste (install `spice-vdagent` inside the Linux guest).
 * **VirtioFS Shared Folder**: Automatically exposes `~/Virtual Machines/Linux/Shared` (or any folder chosen in Settings) under mount tag `share`.
-* **Rosetta for Linux (Apple Silicon)**: Automatically attaches `VZLinuxRosettaDirectoryShare` under mount tag `rosetta` when Rosetta is installed (with one-click Rosetta installation right inside Settings).
 * **Native VM Menu & Settings (`Cmd + ,`)**: Includes a dedicated **Machine** menu for Pause/Resume, Graceful Shutdown, Force Stop, Capture System Keys (`Cmd + Option + K`), Reveal VM Bundle / Shared Folder in Finder, and Reset & Reinstall.
 * **Graceful ACPI Shutdown with Timeout Protection**: Quitting the app sends an ACPI shutdown signal so Linux unmounts its filesystem cleanly. If the guest stops responding, a 15-second timeout sheet offers **Force Stop**, **Keep Waiting**, or **Cancel Quit**.
 * **Safe Setup & Bundle Validation**: Prompts for an `.iso` before creating disk images, validates `Disk.img`, `NVRAM`, and `MachineIdentifier` on every launch, and offers clean recovery instead of crashing on incomplete bundles.
@@ -47,7 +46,7 @@ graph TD
             EntropyDev[Virtio Entropy RNG]
             AudioDev[Unified Virtio Audio]
             SpiceDev[Spice Agent Clipboard]
-            FSDev[VirtioFS Share & Rosetta]
+            FSDev[VirtioFS Shared Folder]
         end
 
         VZVM --- BlockDev
@@ -115,12 +114,6 @@ sudo apt update && sudo apt install -y spice-vdagent
 ```bash
 sudo mkdir -p /mnt/share
 sudo mount -t virtiofs share /mnt/share
-```
-
-### Mounting Rosetta for Linux (x86_64 binaries on Apple Silicon)
-```bash
-sudo mkdir -p /mnt/rosetta
-sudo mount -t virtiofs rosetta /mnt/rosetta
 ```
 
 ---
