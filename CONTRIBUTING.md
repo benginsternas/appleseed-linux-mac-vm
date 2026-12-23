@@ -13,9 +13,9 @@ Thank you for your interest in contributing to **Appleseed Linux**! Whether you 
 * An ARM64 Linux ISO image for testing (e.g. Ubuntu Desktop ARM64)
 
 ### Getting Started
-1. **Fork** the repository on GitHub and clone your fork locally:
+1. **Fork** the repository on GitHub and clone it locally:
    ```bash
-   git clone https://github.com/<your-username>/appleseed-linux-mac-vm.git
+   git clone https://github.com/benginsternas/appleseed-linux-mac-vm.git
    cd appleseed-linux-mac-vm
    ```
 2. Open `Linux.xcodeproj` in Xcode.
