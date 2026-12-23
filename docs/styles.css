@@ -565,12 +565,14 @@ kbd {
 
 .docc-hero-watermark {
   position: absolute;
-  right: 36px;
+  right: 40px;
   top: 50%;
   transform: translateY(-50%);
-  width: 240px;
-  height: 240px;
-  color: var(--watermark);
+  width: 230px;
+  height: 230px;
+  background-color: var(--watermark);
+  -webkit-mask: url("assets/logo-mark.png") center / contain no-repeat;
+  mask: url("assets/logo-mark.png") center / contain no-repeat;
   pointer-events: none;
   z-index: 1;
 }
